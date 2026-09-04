@@ -1,6 +1,6 @@
 # Session execution identity & concurrency — analysis
 
-**Domain**: `environment` · **Status**: draft, awaiting the direction gate · **Date**: 2026-09-04
+**Domain**: `environment` · **Status**: **APPROVED** — direction gate ruled 2026-09-04 · **Date**: 2026-09-04
 **Precondition**: FI-85 closed 2026-09-04 (attribution resolved, mechanism not isolable)
 **Scope in**: FI-86 proposal 2 · FI-87 (whole) · design [§6.2](../../engineering/design/dev-execution-mode.md) · FI-88 (question 2) · FI-89 *as input only*
 **Scope out**: FI-86 proposal 1 (`cco build` announcing its ref and `REPO_ROOT`) — one line, independent of every decision here
@@ -17,6 +17,39 @@ Recorded here because the criteria gate is closed and must not be re-opened.
 > *a system that stops working is wrong; a system that requires a restart, says so explicitly and keeps working on the stale version — or forces the restart when divergence is dangerous — is correct, if explicit and designed.*
 
 Auto-propagating updates without a rebuild are a **real benefit**. The goal is to **keep them** and simultaneously stop one session pulling the binary out from under another.
+
+---
+
+## § Direction gate — ruled by the maintainer, 2026-09-04
+
+Recorded as a dated addition; the options below are left readable exactly as they were put.
+
+| Gate | Ruling | What it means |
+|---|---|---|
+| **GC-1** | **option (A)** — two-tier by audience | Divergence keys on `_cco_install_provenance`. End user (`npm` / `brew`, and **`unknown` fail-safe**) ⇒ `die` + `--force` when the diff is **code**. Developer (`clone`) ⇒ `warn`, gating via ADR-0059 D1 |
+| **GC-2** | **option (A)** — extend ADR-0059's gate to `cco build` | Scoped by the **property**, never by a verb list: *"this invocation writes tag T, and T is not the tag this CLI's environment owns"* |
+| **GC-3** | **option (B)** — path-class diff with an explicit `unknown` | `git diff --name-only <build-ref>..HEAD` classified by path; `unknown` (never silence) when the build-ref commit is unreachable or the label is absent |
+| **GC-4** | **split** — awareness taken, orchestration **expanded** | The **awareness** half is **taken**: record the harness version at start, report it in `cco whoami` with the comparison against the starting version, announce a mid-session change while keeping the stale version running. The **orchestration** half is **not ruled**: it goes to a correlated sub-analysis (below) |
+| **GC-5** | not ruled here — **FI-89's**, rulable in parallel | The analysis's suggestion stands unchanged: (B) the registry marker as the record, (C) a container label as the in-session read path, and never `REPO_ROOT` in the environment |
+
+### GC-4 is expanded, not pushed forward
+
+The maintainer judged the findings on the harness axis too thin to rule and asked for a
+**correlated sub-analysis** — the recursive-scope response to a scope that turns out to
+contain more than one decision. Its subject, in the maintainer's own terms:
+
+- does a runtime update **add** the new version rather than overwrite the previous one?
+- do already-running sessions pick the new one up **at restart, or at the next prompt**?
+- how does Claude Code's auto-update actually work?
+- when one session triggers an update, must the others **follow or ignore** — and **when is
+  it safe** to update them?
+- does the first session that triggers it update **immediately or ask for a restart**? ⭐ That
+  answer constrains every other one.
+- is a **configuration lever** needed — instant sync across instances · on restart only ·
+  never, because Claude is pinned?
+
+⇒ **Sub-analysis**: `harness-update-orchestration.md`, this directory. Until it is ruled, the
+harness half of FI-88 is **out** of the design that GC-1/GC-2/GC-3 unblock.
 
 ---
 
@@ -263,6 +296,9 @@ All five follow the pack's canonical gate contract (`review-implementation/refer
 - **Recommendation (labelled as a suggestion, not a decision)** — **(A)**, with `unknown` provenance treated as end-user (fail-safe), because it is the only option that honours *both* halves of the roadmap's framing: block the end user, keep the named developer workflows a keystroke away.
 - **The exact question** — **Which of (A) two-tier by provenance, (B) one warn+gate rule for everyone, or (C) refuse-plus-`--force` at both verbs, governs CLI↔image divergence?**
 
+
+✅ **RULED 2026-09-04: option (A)**, with `unknown` provenance treated as end-user (fail-safe). See *§ Direction gate*.
+
 ---
 
 ### GC-2 — Does `cco build` grow a decision point, and of what kind?
@@ -281,6 +317,9 @@ All five follow the pack's canonical gate contract (`review-implementation/refer
   - **(C) No prompt; make the act loud and reversible instead** — FI-86 proposal 1's announcement plus printing the tag's **current** build-ref before overwriting it, so the operator sees what is about to be replaced. *Pro*: cheapest; zero new refusal surface; measured to address FI-86's actual incident shape (the maintainer would have seen `0.6.0` as the source). *Con*: it is the `predict, never gate` class FI-86 itself names as the lesson worth more than the fix — a louder notice is still a notice.
 - **Recommendation (suggestion)** — **(A)**, verb-scoped by *what the build is about to overwrite* rather than by a verb list: the condition is "this invocation writes tag T, and T is not the tag this CLI's environment owns", which is a property, not an enumeration.
 - **The exact question** — **Does `cco build` gate via (A) ADR-0059's existing warn gate, (B) its own build-local confirmation, or (C) no gate plus a louder announcement?**
+
+
+✅ **RULED 2026-09-04: option (A)**, scoped by the tag-ownership property rather than by a verb list. See *§ Direction gate*.
 
 ---
 
@@ -301,6 +340,9 @@ All five follow the pack's canonical gate contract (`review-implementation/refer
 - **Recommendation (suggestion)** — **(B)**, with an explicit **`unknown`** outcome (not silence) whenever the build-ref commit is unreachable or the label is absent, so row 12 never reads as agreement.
 - **The exact question** — **Is the staleness predicate (A) ref inequality, (B) a path-class diff with an explicit `unknown`, or (C) a build-context digest?**
 
+
+✅ **RULED 2026-09-04: option (B)**, with the explicit `unknown` outcome. See *§ Direction gate*.
+
 ---
 
 ### GC-4 — Awareness vs stability for the harness (FI-88 proposal 3)
@@ -319,6 +361,9 @@ All five follow the pack's canonical gate contract (`review-implementation/refer
   - **(C) Awareness + a hard stop on the dangerous case.** As (A), plus: if the version the session started on is **gone** from `versions/`, the session says so and requires a restart. *Pro*: implements both halves of the verbatim requirement literally, with no storage cost and no unpinning; the dangerous case is measured and narrow. *Con*: it is a *runtime* refusal inside a live session, a surface cco does not have today; and detecting it requires an in-session watcher, since nothing re-reads `versions/` after start.
 - **Recommendation (suggestion)** — **(A) now, (C) as the second step**, keeping (B) explicitly available for the long-session case via the mechanism that already exists. This ordering makes the invisible visible before deciding what to do about it — and (A) alone would already have collapsed FI-85's two-session investigation into a lookup.
 - **The exact question** — **Does the harness policy become (A) awareness only, (B) awareness plus a per-session pinned install root, or (C) awareness plus a forced restart when the running version is pruned?**
+
+
+✅ **RULED 2026-09-04: SPLIT.** The awareness half is **taken**; the orchestration half is **expanded** into `harness-update-orchestration.md`. See *§ Direction gate*.
 
 ---
 
