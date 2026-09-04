@@ -249,7 +249,7 @@ run engine update + migrations, one command). Keep them together with that refac
 ## FI-10: Is managed `permissions.deny` enforced under `--dangerously-skip-permissions`?
 
 **Status**: ✅ **ANSWERED — YES, enforced** (measured 2026-08-09, while deciding
-[FI-67](#fi-67-claude_access-none-does-not-lock-repoclaudemd--the-plane-that-governs-it-emits-nothing-for-ro)).
+[FI-67](#fi-67-claudeaccess-none-does-not-lock-repoclaudemd--the-plane-that-governs-it-emits-nothing-for-ro)).
 Raised 2026-06-30 during the `settings.json` decomposition for npm packaging (ADR-0037 D10).
 
 **The measurement.** In a live session confirmed by `ps` to run `claude --dangerously-skip-permissions`
@@ -670,7 +670,7 @@ intentionally so) vs *ambiguous by omission*; and (b) **read vs write** — a wr
 degrades, a wrong-target *write* (`sync`) corrupts, so they may deserve different answers (prompt /
 flag / fail-loud refusal). Sweep the **whole** kind, not just the verbs named here: any verb taking a
 repo/extra_mount name is in scope. Check `_index_get_path`'s `unscoped:` fallback in the same pass —
-see [FI-23](#fi-23-extra_mount-legacy-bindings-land-in-the-unscoped-bucket-adr-0051-migration-residue),
+see [FI-23](#fi-23-extramount-legacy-bindings-land-in-the-unscoped-bucket-adr-0051-migration-residue),
 which is the same model leaking from the other end, and would otherwise re-introduce a cross-project
 default underneath any flag added here.
 
@@ -1710,7 +1710,7 @@ the repo-path `.cco` overlay `:ro` for the config-editor built-in **regardless o
 while the fan-out rewrites exactly that path (`rename.sh:316-318`). A container run would pass both
 guards, move the store, fail every rewrite, and print the documented partial state — output
 indistinguishable at a glance from the half-apply the gate exists to detect, and caused by the mount
-policy rather than the cascade. → **[FI-42](#fi-42-config-editor-has-no-repo-mounting-broad-mode-and-that-is-two-decisions-not-a-missing-flag)**.
+policy rather than the cascade. → **[FI-42](#fi-42-the-packs-fan-out-resolves-its-write-path-by-member-probe-while-its-read-path-is-operator-aware)**.
 
 **Proposed fix — narrow, at the consumer, not at the shared status:**
 
@@ -2522,7 +2522,7 @@ if it recurs.
 [ADR-0059](cli/decisions/0059-message-classification-and-the-start-warning-gate.md) (Accepted, D1…D15
 + **Amendment A1**, D16…D19) + [design](cli/design/design-warning-gate-and-onboarding-prompts.md).
 Raised by the maintainer 2026-08-06, from repeated field experience. **Quick win, Block A**, designed
-jointly with [A8](#fi-68-cco-project-add-mount---readonly-is-a-no-op-and-no-flag-declares-a-writable-mount).
+jointly with [A8](#fi-68-cco-project-add-mount---readonly-is-a-no-op-and-no-flag-declares-a-writable-mount--fixed).
 🔴 **D19, the full reclassification of every `warn` producer, is still owed before the cycle merges** —
 see the [roadmap](roadmap.md).
 
@@ -2912,7 +2912,7 @@ security guarantee that D4 deliberately *narrowed* so it would be "written true 
 3. **Both** — (1) plus a sentence stating (2)'s residue.
 
 Doing nothing is the only unacceptable answer, because the gap is currently *claimed closed*. Note
-the affinity with [FI-52](#fi-52-the-claude_md-permission-rule-out-reaches-the-matrix-that-produced-it):
+the affinity with [FI-52](#fi-52-the-claudemd-permission-rule-out-reaches-the-matrix-that-produced-it):
 that one is *rule out-reaches matrix*, this one is *matrix out-reaches rule* — the same seam, the
 other way round.
 
@@ -3027,7 +3027,7 @@ degenerates to a range of one, where the notation is pure noise.
 
 **Direction**: render the accepted tokens, not their range. Worth taking the whole prompt while it is
 open rather than patching the format string: it is the same interactive surface as
-[FI-69](#fi-69-the-clone-prompt-never-asks-where-to-clone), one file apart from A5's TTY work, and the
+[FI-69](#fi-69-the-clone-prompt-never-asks-where-to-clone--fixed), one file apart from A5's TTY work, and the
 cheapest moment to make the three consistent is when all three are in hand.
 
 **Effort**: Low.
@@ -3363,7 +3363,7 @@ verifiable before one.
 
 **Status**: 🔴 Measured 2026-08-27, in this repo's own session. **Shipped defect**, not a local
 config accident: the broken pair is in `defaults/global/`, which `cco init` copies into every user's
-`~/.cco/.claude/`. Also a **live instance of [FI-32](#fi-32) / [A3](roadmap.md)** — the cross-scope
+`~/.cco/.claude/`. Also a **live instance of [FI-32](#fi-32-packglobal-collisions-are-undetected-detectcrosstreeconflicts-only-looks-at-the-project-tree) / [A3](roadmap.md)** — the cross-scope
 collision warning — with a measured cost.
 
 **What happened**: `/analyze` was invoked for [FI-79](#fi-79--the-dev-execution-mode-what---dev-sandbox-isolates-and-what-it-leaves-shared).
@@ -3554,7 +3554,7 @@ no reproduction was attempted, and **the trigger was not diagnosed** (see *Unmea
    lead being able to say *"delegate blocked on a trust dialog for `<dir>`"* is worth more than a
    silent hang — and it is blocked today by the `~/.claude.json` read refusal measured above.
 
-**Relation to [FI-61](#fi-61)**: both are *the harness changed the session's gating under us*. FI-61
+**Relation to [FI-61](#fi-61-bypass-permissions-mode-disappeared-mid-session-once)**: both are *the harness changed the session's gating under us*. FI-61
 is watch-not-work with no reproduction; this one has a reproduction path (item 1) and a live cost.
 
 **Effort**: Low to measure the trigger. Unknown to fix. ⚠ Option 4 is an **ADR**, not a patch.
@@ -3667,11 +3667,21 @@ change it alone** — see the FI-16 coupling. **Type**: suite cost / design ques
 
 ## FI-85 — permission dialogs on ordinary Bash reads, under bypassPermissions
 
-**Status**: ⏹ **SYMPTOM GONE 2026-09-04 (E1). Cause LOCATED, not isolated.** The dialogs stop when
-the session is restarted on a current image via the clone's `cco start`; **this project's
-configuration is exonerated by measurement**. Three candidates remain inside the old session's setup
-and E1 could not separate them — see *E1's result*. Three earlier hypotheses were refuted, **including
-one this file asserted as identified**.
+**Status**: ⏹ **CLOSED 2026-09-04 — resolved, mechanism not isolable.** The symptom is gone (E1), and
+the separating experiment named below has now been **run**: candidate **(b)**, the 0.6.0 `cco start`
+path, is **ELIMINATED** — see *The separating experiment*. Of the three candidates only **(c)** — a
+`claude` binary swapped under a live session — survives with explanatory power, and it is a **watch,
+not a test**; (a)'s image no longer exists on the machine, so it is closed to testing too. **This
+project's configuration is exonerated by measurement.** Three earlier hypotheses were refuted,
+**including one this file asserted as identified**.
+
+▶ **What stays actionable is not this entry.** (c) is
+[FI-88](#fi-88--the-claude-code-install-is-a-shared-mutable-pruned-mount-and-a-sessions-harness-identity-is-neither-recorded-nor-stable)'s
+subject, and the reason this investigation cost two sessions is
+[FI-89](#fi-89--a-session-never-records-which-cco-launched-it-and-the-launcher-can-differ-from-the-image):
+nothing records which CLI started a session. Both are in or beside the scope of the
+[cross-cutting analysis](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)
+this closure was a precondition of.
 
 🔴 **RETRACTION, 2026-09-04.** This entry said *"CAUSE IDENTIFIED … the differentiator is a Claude
 Code auto-update"*. **That was wrong, and it was overstated when written**: the evidence was a
@@ -3732,6 +3742,7 @@ analyzer's limit, not the command's.
 | **Bypass mode being off** | 🔴 **ELIMINATED** | `ps`: pid 99 is `claude --dangerously-skip-permissions`. ⭐ **The mode IS measurable from inside a session** — a report had recorded that it was not |
 | **`Read(//usr/local/bin/**)` being malformed** | 🔴 **ELIMINATED** | the doubled slash is cco's **own convention** for an absolute path in a rule — this very emitter writes `Edit(//workspace/**/CLAUDE.md)`. Correct syntax, not a typo |
 | **The repo-native `.claude/settings.local.json`** | ⚠ **NOT eliminated — the test was INCONCLUSIVE** | removing it **mid-session** did not stop the dialog. But settings are read at startup, so that measures nothing either way. ⭐ Recorded as inconclusive rather than as a refutation, which is what the previous three hypotheses each got wrong |
+| **The `0.6.0` `cco start` path** — candidate **(b)** | 🔴 **ELIMINATED (added 2026-09-04, after E1)** | a session launched by the **npm 0.6.0** CLI on the **rebuilt** image (`develop@930918c`) ran the probe in **three** forms and **none prompted**. The launcher's era was verified from inside, not assumed — see *The separating experiment*. ⚠ Eliminated as a **sole** cause; an (a)×(b) interaction is untestable |
 
 ⇒ **What remains is a difference between two sessions, and exactly two candidates have never been
 separated**: **how the session was started** (this one by the **npm 0.6.0** host cco on 2026-09-03;
@@ -3779,6 +3790,58 @@ version N over on-disk state written by N−1. See [FI-88](#fi-88--the-claude-co
 cannot be run as an experiment** — it needs a harness update to land under a live session, so it is a
 **watch**, not a test.
 
+✅ **This experiment was RUN on 2026-09-04** — see the next section. It is deliberately *not* numbered
+E2: `E2`–`E4` below are already taken by a different sequence, and reusing the label would merge two
+experiments that measure different things.
+
+### The separating experiment — run 2026-09-04, and what it settles
+
+**Setup.** `develop` was pushed and the image rebuilt first, so the run held **image = new**
+(`claude-orchestrator:latest`, label `cco.build-ref: develop@930918c`) and **launcher = old**. A
+throwaway session, then the probe. Raw results were recorded in the maintainer's runbook and are
+reproduced here because that file is throwaway and this one is not.
+
+**Result — no dialog, in three forms.** All three satisfy the four-condition conjunction (`cd` +
+relative path + pipeline + `grep`); all returned the grep count and no prompt.
+
+| # | Form | `cd` target | Dialog |
+|---|---|---|---|
+| 1 | `cd /workspace/claude-orchestrator && grep -c X README.md \| cat` | absolute, one `&&` chain | **no** |
+| 2 | `cd ../claude-orchestrator && grep -c X README.md \| cat` | **relative** | **no** |
+| 3 | `cd /workspace/claude-orchestrator` ⏎ `grep -c X README.md \| cat` | absolute, two statements | **no** |
+
+⇒ By the decision rule stated above: **(b) is ELIMINATED.**
+
+⭐ **The premise was verified, not assumed — and the record that said it could not be is wrong.** The
+raw record closed with *"which host `cco start` path launched this session is not determinable from
+inside it"*. It **is** determinable, from two artefacts the **host launcher** writes and the image
+does not, whose absence in `v0.6.0` was measured with `git grep` against the tag:
+
+| Signal | Written by | `v0.6.0` | `develop` | The probe session | A `develop`-launched session |
+|---|---|---|---|---|---|
+| mount `/etc/cco/agents-report` | `lib/cmd-start.sh` (host, ADR-0058) | **absent** | present | **absent** ⇒ `whoami` prints *"session predates ADR-0058"* | present |
+| `CCO_CLAUDE_ENTRIES` | host emitter (ADR-0057) | **absent** | present | **unset** ⇒ `whoami` prints its fallback `ask,ro,ro,ro` | `rw,rw,rw,rw` |
+| `CCO_CLAUDE_ACCESS` · `CCO_CLAUDE_TRIPLE` | host (ADR-0049) | present | present | **set** (`all` · `rw,rw,rw,rw`) | set |
+
+The signature is **coherent, not a random gap**: exactly the variables `v0.6.0` knows were present and
+exactly the two artefacts it does not know were missing. A third check makes it independent — for
+*this* project a `develop` launcher emits `rw,rw,rw,rw`, so the observed `ask,ro,ro,ro` is
+**incompatible** with a recent launcher. ⚠ Strictly this proves the launcher **predates ADR-0058**,
+not that it was `0.6.0` exactly; that is nonetheless precisely the variable the experiment had to
+hold. That this inference is available only *by accident* is [FI-89](#fi-89--a-session-never-records-which-cco-launched-it-and-the-launcher-can-differ-from-the-image).
+
+🔴 **Two limits, so a later reader does not over-read "eliminated":**
+
+- **(b) is eliminated as a *sole* cause, not as an *interaction*.** The run held image = new. A joint
+  effect (a)×(b) — old image *together with* old launcher — is not excluded, and **can never be
+  tested**: the symptomatic image is gone.
+- ⚠ **"the old image is gone" is true only of the symptomatic one.** Measured 2026-09-04, the machine
+  still carries `claude-orchestrator-dev:latest` (`cco.build-ref: develop@1766f5b`, built 09-03). It is
+  a *different tag*, so a plain `cco start` never selects it, and it is **not** the image that
+  produced the dialogs (`d54c1a49`, built 08-26, **unlabelled**, reached through
+  `claude-orchestrator:latest`). It therefore does not reopen the test — but the blanket sentence
+  should not be repeated.
+
 ### The trigger shape — stable, and the one thing that has never moved
 
 `cd` **+** relative path **+** pipeline **+** `grep`. Remove any one of the four and no dialog
@@ -3792,6 +3855,11 @@ clean.
 hypotheses were built on that one sentence.
 
 ### ▶ The experiments that discriminate, in order
+
+⏹ **Superseded — kept for the reasoning, not as work.** **E1 ran** and did not prompt; the separating
+experiment ran after it and eliminated (b). **E2 is therefore moot by its own precondition** (*"only
+run this after E1 has prompted"*), and **E4**'s trigger never fired — E1/E2 did not point back at the
+harness. **E3** is the only one still worth running, and only opportunistically.
 
 **E1 — restart this project's session, changing nothing else.** The image is already rebuilt
 (`078fe704`, label `feat/devmode/a10-2-protection@74b6164`), so a plain restart swaps *both* the
@@ -4100,7 +4168,9 @@ resulting identity is invisible.
 A11's own framing — *"which cco is this, and where does it run from"* — has an exact twin nobody
 asked: **which Claude Code is this session running, and is it still the one it started with?**
 [FI-86](#fi-86--cco-build-never-says-which-source-tree-it-is-baking) is the third face of the same
-subject: an identity that exists but is never announced.
+subject: an identity that exists but is never announced — and
+[FI-89](#fi-89--a-session-never-records-which-cco-launched-it-and-the-launcher-can-differ-from-the-image)
+is the fourth, *which cco launched this session*.
 
 ### Proposals — NOT decided
 
@@ -4118,3 +4188,71 @@ subject: an identity that exists but is never announced.
 implemented on this note.
 
 **Effort**: proposals 1–2 are small. **Type**: correctness / operator-facing identity.
+
+---
+
+## FI-89 — a session never records which cco launched it, and the launcher can differ from the image
+
+**Status**: 🔴 **Open, measured 2026-09-04.** Surfaced by
+[FI-85](#fi-85--permission-dialogs-on-ordinary-bash-reads-under-bypasspermissions)'s separating
+experiment, whose entire premise — *"this session was started by the 0.6.0 CLI"* — was one no artefact
+recorded. It turned out to be checkable only **by accident**.
+
+### The gap
+
+⭐ **The image is announced; the launcher is not, and they are not the same thing.** A11 closed the
+image half — `cco.build-ref` plus the in-session `image built from:` line — and the probe session
+proved the two can diverge: **image `develop@930918c`, launcher pre-ADR-0058**. Nothing in the session
+says so.
+
+**Measured:**
+
+- `cco whoami`'s `provenance` / `REPO_ROOT` / version block is inside `if ! _cco_container_operator`
+  (`lib/cmd-whoami.sh`) ⇒ **host branch only**. In a session it never runs.
+- No `CCO_*` variable carries the host CLI's version or path — the session's `CCO_*` set is
+  access, paths and session-context only.
+- ⇒ from inside, *"which cco started me"* has **no answer by design**; only *"which cco is baked in
+  my image"* does.
+
+### The accidental channel, and why it is not a substitute
+
+The launcher's **era** is inferable from artefacts the host writes and the image does not — the
+`/etc/cco/agents-report` mount (ADR-0058) and `CCO_CLAUDE_ENTRIES` (ADR-0057), both absent in
+`v0.6.0`, both measured with `git grep` against the tag. That is what made FI-85's premise verifiable
+after the fact. ⚠ **It must not be treated as the answer:**
+
+- it reports an **era**, never a version — *"predates ADR-0058"*, not *"0.6.0"*;
+- it is **feature-presence inference**, so it decays: once every launcher in the world postdates
+  those ADRs, the signal is gone and the question becomes unanswerable again;
+- it is a **coincidence of the mount list**, not a contract — any refactor may remove it silently,
+  and no test asserts it.
+
+### Where it sits in the family
+
+⭐ **Fourth face of one subject: an identity that exists and is never announced.**
+
+| Question | Entry | State |
+|---|---|---|
+| which cco am I running, from where? (**host**) | [FI-80](#fi-80--no-verb-answers-which-cco-am-i-running-from-where) / A11 | ✅ closed |
+| which source tree did `cco build` bake? | [FI-86](#fi-86--cco-build-never-says-which-source-tree-it-is-baking) | 🔴 open |
+| which Claude Code is this session running? | [FI-88](#fi-88--the-claude-code-install-is-a-shared-mutable-pruned-mount-and-a-sessions-harness-identity-is-neither-recorded-nor-stable) | 🔴 open |
+| **which cco *launched* this session?** | **this entry** | 🔴 open |
+
+### Proposals — NOT decided
+
+1. **Record it.** `cco start` already knows its own version, provenance and `REPO_ROOT` — stamp them
+   into the session context it is writing anyway. Cheapest possible home, no new channel.
+2. **Report it.** One line in `cco whoami`'s session branch, beside `image built from:` — e.g.
+   `launched by: clone develop@<sha> (/path)` — so the CLI↔image pair is readable at a glance.
+3. ⚠ **Warning on launcher↔image divergence is deliberately NOT proposed here.** That is precisely
+   §6.2 and the
+   [cross-cutting analysis](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)'s
+   first question — *which CLI ↔ image ↔ harness combinations are legitimate*. **Recording** the fact
+   is a prerequisite of that analysis and independent of its outcome; **acting** on it is the
+   analysis's to rule. Do not merge the two.
+
+⚠ **Re-derive the boundary before designing** (this file's convention): proposals 1–2 touch the
+session-context emitter, which is the same surface ADR-0043 and ADR-0057 write through.
+
+**Effort**: proposals 1–2 small, and 1 is a prerequisite for the analysis rather than downstream of
+it. **Type**: operator-facing identity / measurability.
