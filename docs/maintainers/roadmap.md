@@ -959,6 +959,39 @@ remote alike.
 
 #### Before wave 2 — session execution identity & concurrency (analysis)
 
+⏹ **THE ANALYSIS IS DONE AND ITS DIRECTION IS RULED (2026-09-04).** Artifact:
+[`environment/analysis/session-execution-identity.md`](environment/analysis/session-execution-identity.md),
+approved. ⚠ The heading above deliberately carries **no status suffix** — an anchor that embeds a
+unit's status breaks on the edit that changes it, demonstrated twice in one session.
+
+| Gate | Ruling |
+|---|---|
+| **GC-1** — is a mixed CLI↔image combination legitimate? | **(A) two-tier by audience.** Keys on `_cco_install_provenance`: end user (`npm`/`brew`, **`unknown` fail-safe**) ⇒ `die` + `--force` on a **code** divergence; developer (`clone`) ⇒ `warn`, gating via ADR-0059 D1 |
+| **GC-2** — does `cco build` grow a decision point? | **(A) extend ADR-0059's gate to `cco build`**, scoped by the **property** *"this invocation writes tag T, and T is not the tag this CLI's environment owns"* — never by a verb list |
+| **GC-3** — what counts as a divergence worth reporting? | **(B) path-class diff** — `git diff --name-only <build-ref>..HEAD` classified by path, with an explicit **`unknown`** (never silence) when the build-ref commit is unreachable or the label is absent |
+| **GC-4** — harness: awareness vs stability | 🔴 **SPLIT.** Awareness **taken**; orchestration **expanded**, see below |
+| **GC-5** — where launcher identity is recorded | not ruled here — **[FI-89](improvements.md)'s**, rulable in parallel |
+
+🔴 **Question 2 is NOT closed — it was expanded, not answered.** The maintainer judged the harness
+findings too thin to rule and asked for a **correlated sub-analysis**:
+`environment/analysis/harness-update-orchestration.md`. Its subject: does an update **add** or
+**overwrite**; do live sessions pick a new version up **at restart or at the next prompt**; how
+Claude Code's auto-update actually works; whether the other sessions must **follow or ignore** and
+**when it is safe**; whether the first session to trigger it updates **immediately or asks for a
+restart** (⭐ that answer constrains every other one); and whether a **configuration lever** is needed
+— *instant sync across instances · on restart only · never, because Claude is pinned*.
+
+⇒ **What now gates wave 2 is narrower**: §6.2 is specifiable from GC-1/GC-2/GC-3 alone. The **harness**
+half of [FI-88](improvements.md) stays out of that design until the sub-analysis is ruled.
+
+⭐ **Three measurements from the analysis that change what gets built:** the running-registry marker
+writes `version=${CCO_VERSION:-}` and **`CCO_VERSION` is assigned nowhere in the repository** — the
+slot [FI-89](improvements.md) needs exists and has always written empty · **nothing compares the image
+label to the CLI**: the repo's only `docker image inspect` is an existence check, so §6.2 is specified
+and unimplemented · **divergence is not staleness** — on this machine `930918c..HEAD` is 8 commits
+touching documentation only, so §6.2's specified predicate would fire a false alarm on the very tree
+it is written on.
+
 🔴 **Ruled by the maintainer 2026-09-04: this analysis precedes A10.2 wave 2.** Not a detour — wave 2
 contains §6.2, and §6.2 *is* this policy applied at `cco start`. Specifying it first would build the
 wrong thing and pay for it twice.
