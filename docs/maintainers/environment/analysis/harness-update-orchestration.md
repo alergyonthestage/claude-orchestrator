@@ -1,6 +1,6 @@
 # Harness update orchestration across concurrent sessions — analysis
 
-**Domain**: `environment` · **Status**: draft, awaiting the direction gate · **Date**: 2026-09-04
+**Domain**: `environment` · **Status**: **APPROVED** — direction gate ruled 2026-09-04 · **Date**: 2026-09-04
 **Parent**: [session-execution-identity.md](session-execution-identity.md) — GC-4, expanded on the
 maintainer's instruction. **GC-4 half A (awareness) is TAKEN and is not re-argued here.**
 **Subject**: [FI-88](../../improvements.md)
@@ -31,6 +31,49 @@ entrypoint's **`rm -rf` of the shared launcher**, and the **single shared re-pin
 Correspondingly, the lever the maintainer described needs one of its three positions replaced,
 because *"instant sync between instances"* is not achievable for an interactive TUI without killing
 the session — which the verbatim requirement forbids.
+
+---
+
+## § Direction gate — ruled by the maintainer, 2026-09-04
+
+Recorded as a dated addition; every option is left readable exactly as it was put.
+
+| Gate | Ruling | What it means |
+|---|---|---|
+| **GC-4a** | **(B)** update immediately, **announce and offer the restart** | The shared tree moves at once; the session keeps its inode; when the installed version differs from the running one it says so and offers `exit` → `cco start`. ⚠ Classified **`note`** under ADR-0059 D2 — **never `warn`**, because D1 makes every `warn` gate the *launch*, and this divergence appears mid-session |
+| **GC-4b** | **(A)** repair the destructive window, and stop there | Atomic rename (or `.update.lock`-style exclusion) instead of `rm -rf` at `config/entrypoint.sh:305-318`, and a marker keyed so two different requests cannot flip it. No new protocol; no host arbitration; no leases |
+| **GC-4c** | **(B)** two positions, announcement always on, scope **project → session → global** | `follow` \| `pinned`, carried by the per-container env seam (`lib/cmd-start.sh:2019-2026`); `project.yml` holds the default, `cco start` overrides for one session, `~/.cco` is the machine floor. ⚠ `pinned` means *"does not initiate updates"*, **not** *"keeps version X"* — that distinction must be in the message text |
+| **GC-4d** | **(B)** — **and it is now unconditional**: HV-4 passed | Hard-link the running version at session start. See below |
+
+### 🔴 HV-4 is RESOLVED — measured 2026-09-04, in-container, on the live bind
+
+The gate was taken *conditionally on HV-4*. **HV-4 passes**, so the condition is discharged and the
+fallback to option (A) is not needed:
+
+| Probe | Result |
+|---|---|
+| `stat -c %d` on `share/claude` and on `versions/2.1.260` | **`dev=45` for both** — one filesystem, so the probe is on the right mount |
+| `ln <src> <dst>` inside `share/claude/` (temp files only; no real file touched) | **succeeded** |
+| `stat -c 'nlink=%h ino=%i'` on both names | **`nlink=2`, identical inode** — a real hard link, not a copy |
+| discrimination check — the same `ln` into a non-existent directory | **failed**, as it must. The oracle can fail, so its pass means something |
+
+⚠ **What this measures and what it does not.** It measures **this machine's** bind — Docker Desktop /
+virtiofs on macOS. A host filesystem that refuses `link(2)` would still need GC-4d option (A) as a
+fallback, so the implementation must **check the link and degrade**, never assume it. And the link is
+made **in-container**, by the entrypoint, which is exactly where this probe ran.
+
+⇒ **the only confirmed hazard in this analysis is removable for zero extra bytes.**
+
+### What is NOT ruled by any of the four
+
+- **HV-1 remains the pivot and remains owed.** If a real mid-session re-exec is ever measured, GC-4b
+  option (C) and alternative H2 return to the table and this document's recommendation must be
+  **re-read, not applied**.
+- **H1 was not put to a gate** because it is a **defect, not a policy** — the ~30 s machine-wide
+  ENOENT window and the marker livelock. GC-4b (A) is exactly H1, so it is now ruled *in* as the
+  content of that gate.
+- **H7** (Claude Code's own `minimumVersion` floor) stays available as a **machine floor only**, never
+  as a substitute for the session lever.
 
 ---
 
@@ -629,6 +672,8 @@ Per the pack's canonical gate contract (`review-implementation/references/checkl
   itself, (B) update immediately and announce-plus-offer-restart, or (C) decline to update by default
   and leave advancement to an explicit act?**
 
+✅ **RULED 2026-09-04 — option (B)**: update immediately, announce and **offer** the restart; classified `note`, never `warn`. See *§ Direction gate*.
+
 ### GC-4b — What are the live peers owed, and when is it safe to move them?
 
 | Element | Content |
@@ -666,6 +711,8 @@ Per the pack's canonical gate contract (`review-implementation/references/checkl
   sake, because its blind spot is the very actor in question.
 - **The exact question** — **Is peer protection (A) the entrypoint fix alone, (B) the entrypoint fix
   plus host-registry arbitration, or (C) the entrypoint fix plus in-tree session leases?**
+
+✅ **RULED 2026-09-04 — option (A)**: repair the destructive window and stop there. This is alternative **H1**. See *§ Direction gate*.
 
 ### GC-4c — Does a configuration lever exist, with which positions, at which scope?
 
@@ -709,6 +756,8 @@ Per the pack's canonical gate contract (`review-implementation/references/checkl
   announcement always on, or (C) three positions including `announce-and-offer` — and is its scope
   project→session→global, or global only as today?**
 
+✅ **RULED 2026-09-04 — option (B)**: two positions (`follow`/`pinned`), announcement unconditional, scope **project → session → global**. See *§ Direction gate*.
+
 ### GC-4d — What is a session owed when the version it is *running* is pruned?
 
 | Element | Content |
@@ -744,6 +793,16 @@ Per the pack's canonical gate contract (`review-implementation/references/checkl
 - **The exact question** — **When the running version is pruned, does the session (A) refuse and
   require a restart, (B) prevent the case by hard-linking its version at start, or (C) report it and
   continue?**
+
+
+
+
+
+
+
+
+
+✅ **RULED 2026-09-04 — option (B)**, and **unconditional**: HV-4 passed (measured in-container — `nlink=2`, identical inode, discrimination check failed as it must). Hard-link the running version at session start; keep option (A) as the degrade path for a filesystem that refuses `link(2)`. See *§ Direction gate*.
 
 ---
 
@@ -791,7 +850,7 @@ None blocks this analysis. Each is a claim not measurable from inside a session.
 | **HV-1** | Does a `claude` process **ever** re-exec inside a live cco container? The two recorded observations are artifacts (§1.4) and the docs say it does not happen | with a session live, on the host, **before and after an update lands**: `docker exec <cc> awk '{print $22}' /proc/1/stat /proc/$(docker exec <cc> pgrep -x claude)/stat` — compare the **tick delta**, never `ps lstart` | Decides whether GC-4b needs (C) at all, and whether H2 has any justification. **Everything downstream of "the binary changes under a live session" rests on this** |
 | **HV-2** | What is `cleanupOldVersions`' retention rule — *keep N* or *keep newer than T*? Does it consult `mintedPreservedInodes`? | `ls -la --time-style=full-iso <cache>/cco/claude-install/share/claude/versions/` daily across ≥4 updates; `fs_usage` (macOS) on that dir during one | Sizes GC-4d. If retention is ≥ the number of concurrent sessions in practice, the hazard is theoretical |
 | **HV-3** | On **virtiofs**, does a host-side `unlink` of a file a guest process has `mmap`ed for execution cause `SIGBUS` on a later demand page? | on the host: `cp` a large binary into the shared dir, exec it in a container, `rm` it host-side, then force a cold page fault in the guest | Decides whether the prune is a *real* crash or only an identity nuisance. Claude Code is ~215 MB and demand-paged for its whole life |
-| **HV-4** | Does `link(2)` succeed across the virtiofs bind, inside `share/claude/`? | `docker exec <cc> ln <share>/claude/versions/2.1.260 <share>/claude/.held-by-test && ls -l` (then remove) | **GC-4d option (B) depends entirely on this.** If hard links work, the prune hazard is removable for zero bytes |
+| ✅ **HV-4** — **RESOLVED 2026-09-04, it passes.** `dev=45` on both, `ln` succeeded, `nlink=2`, identical inode; the discrimination check failed as it must. ⚠ measures *this* mount — the implementation must still check and degrade | ~~Does `link(2)` succeed across the virtiofs bind, inside `share/claude/`?~~ | `docker exec <cc> ln <share>/claude/versions/2.1.260 <share>/claude/.held-by-test && ls -l` (then remove) | **GC-4d option (B) depends entirely on this.** If hard links work, the prune hazard is removable for zero bytes |
 | **HV-5** | Two containers starting concurrently with **different** `CLAUDE_CODE_VERSION`: what happens to the one marker and the one launcher path? *(= parent H4, restated with the marker livelock now named)* | terminal 1: `printf '2.1.259\n' > ~/.cco/claude-version && cco start <projA>` ; terminal 2 within the ~30 s install window: `printf 'latest\n' > ~/.cco/claude-version && cco start <projB>` ; then inspect `bin/` and `versions/`, and start **both again** | Confirms §Block 2.7's two claims: the ENOENT window, and that the marker then flips on **every** subsequent start of both |
 | **HV-6** | Does `~/.claude.json` (a **shared** host file, measured mount) carry auto-update bookkeeping — e.g. what backs `claude doctor`'s *"Last update attempt"*? | `jq 'keys' <state>/cco/claude.json` ; `jq '.' <state>/cco/claude.json \| grep -i update` | In-session read is **denied by the permission layer** (measured). If update state is shared, sessions already share update bookkeeping and one session's failed update is reported to all |
 | **HV-7** | Does the entrypoint's install fetch honour an existing `.update.lock`, or does it race Claude Code's own updater? | during a `cco start` first-install, on the host: `ls -la <cache>/cco/claude-install/share/claude/` watching for `.update.lock` | Decides whether GC-4b option (A) can reuse Claude Code's lock or must add its own |

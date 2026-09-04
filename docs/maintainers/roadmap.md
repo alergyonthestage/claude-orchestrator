@@ -972,6 +972,48 @@ unit's status breaks on the edit that changes it, demonstrated twice in one sess
 | **GC-4** — harness: awareness vs stability | 🔴 **SPLIT.** Awareness **taken**; orchestration **expanded**, see below |
 | **GC-5** — where launcher identity is recorded | not ruled here — **[FI-89](improvements.md)'s**, rulable in parallel |
 
+⏹ **THE SUB-ANALYSIS IS DONE AND RULED TOO (2026-09-04).** Artifact:
+[`environment/analysis/harness-update-orchestration.md`](environment/analysis/harness-update-orchestration.md),
+approved. ⇒ **every decision this entry was opened for is now taken; nothing in it is still analysis.**
+
+| Gate | Ruling |
+|---|---|
+| **GC-4a** — does the triggering session apply immediately or ask for a restart? | **(B)** apply immediately, **announce and offer** the restart. ⚠ Classified **`note`** under ADR-0059 D2 — **never `warn`**, because D1 makes every `warn` gate the *launch*, and this divergence appears mid-session |
+| **GC-4b** — what protects the live peers? | **(A)** repair the destructive window and stop there: atomic rename (or `.update.lock` exclusion) instead of `rm -rf` at `config/entrypoint.sh:305-318`, and a marker keyed so two requests cannot flip it. No new protocol, no leases, no host arbitration |
+| **GC-4c** — a configuration lever? | **(B)** two positions `follow` \| `pinned`, announcement **always on**, scope **project → session → global**, carried by the per-container env seam. ⚠ `pinned` = *"does not initiate updates"*, **not** *"keeps version X"* |
+| **GC-4d** — the pruned running version? | **(B)** hard-link it at session start — **unconditional**, HV-4 passed |
+
+✅ **HV-4 resolved in-session**: `ln` on the shared bind succeeds, `nlink=2`, identical inode, same
+`dev` as the version files, and the discrimination check failed as it must. ⇒ **the only confirmed
+hazard is removable for zero extra bytes.** ⚠ It measures *this* mount; the implementation checks and
+degrades to GC-4d option (A) rather than assuming.
+
+🔴 **HV-1 is the pivot and stays owed** — whether a `claude` process *ever* re-execs inside a live
+container. If it is ever measured positive, GC-4b option (C) and alternative H2 return to the table
+and the recommendation is **re-read, not applied**.
+
+🔴 **A measurement was RETRACTED, and it is the sub-analysis's most important result.** *"The harness
+process restarted mid-session"* — recorded in [FI-88](improvements.md) **and** repeated in the parent
+analysis — is a **`ps lstart` artifact** (a constant +3110 s on every PID). The clock-free oracle is
+the **difference** between two processes' `starttime` tick counts: 45 ticks where a re-exec would show
+~311 000. ⭐ **A new class for this project**: the earlier lessons were about generalising from too
+little evidence; here the evidence was ample and the **instrument** was wrong.
+
+⭐ **What the mechanism turned out to be**: an update **adds** `versions/<v>` and **repoints** a
+symlink, and a live process holds the **inode** ⇒ *"keeps working on the stale version"* is already
+structural and free; the propagation boundary is the next `claude` process start, i.e.
+`exit` → `cco start`. ⇒ **cco already implements the "only at restart" position** — never named,
+never announced, never tested. And of the three lever positions originally named, **"instant sync
+between instances" is not achievable** for a TUI without killing the session, which the requirement
+forbids.
+
+▶ **NEXT: the design.** One design, not three — *"session execution identity: the same divergence
+policy at production, launch and consumption"* — covering FI-86 p2 + FI-87 + §6.2 + FI-88. It
+**replaces** §6.2's slot inside wave 2; the other five wave-2 items are unaffected and must not be
+re-sequenced.
+
+<details><summary>Superseded: the sub-analysis's opening statement, kept readable</summary>
+
 🔴 **Question 2 is NOT closed — it was expanded, not answered.** The maintainer judged the harness
 findings too thin to rule and asked for a **correlated sub-analysis**:
 `environment/analysis/harness-update-orchestration.md`. Its subject: does an update **add** or
@@ -983,6 +1025,8 @@ restart** (⭐ that answer constrains every other one); and whether a **configur
 
 ⇒ **What now gates wave 2 is narrower**: §6.2 is specifiable from GC-1/GC-2/GC-3 alone. The **harness**
 half of [FI-88](improvements.md) stays out of that design until the sub-analysis is ruled.
+
+</details>
 
 ⭐ **Three measurements from the analysis that change what gets built:** the running-registry marker
 writes `version=${CCO_VERSION:-}` and **`CCO_VERSION` is assigned nowhere in the repository** — the
