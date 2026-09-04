@@ -249,7 +249,7 @@ run engine update + migrations, one command). Keep them together with that refac
 ## FI-10: Is managed `permissions.deny` enforced under `--dangerously-skip-permissions`?
 
 **Status**: ✅ **ANSWERED — YES, enforced** (measured 2026-08-09, while deciding
-[FI-67](#fi-67-claude_access-none-does-not-lock-repoclaudemd--the-plane-that-governs-it-emits-nothing-for-ro)).
+[FI-67](#fi-67-claudeaccess-none-does-not-lock-repoclaudemd--the-plane-that-governs-it-emits-nothing-for-ro)).
 Raised 2026-06-30 during the `settings.json` decomposition for npm packaging (ADR-0037 D10).
 
 **The measurement.** In a live session confirmed by `ps` to run `claude --dangerously-skip-permissions`
@@ -670,7 +670,7 @@ intentionally so) vs *ambiguous by omission*; and (b) **read vs write** — a wr
 degrades, a wrong-target *write* (`sync`) corrupts, so they may deserve different answers (prompt /
 flag / fail-loud refusal). Sweep the **whole** kind, not just the verbs named here: any verb taking a
 repo/extra_mount name is in scope. Check `_index_get_path`'s `unscoped:` fallback in the same pass —
-see [FI-23](#fi-23-extra_mount-legacy-bindings-land-in-the-unscoped-bucket-adr-0051-migration-residue),
+see [FI-23](#fi-23-extramount-legacy-bindings-land-in-the-unscoped-bucket-adr-0051-migration-residue),
 which is the same model leaking from the other end, and would otherwise re-introduce a cross-project
 default underneath any flag added here.
 
@@ -1710,7 +1710,7 @@ the repo-path `.cco` overlay `:ro` for the config-editor built-in **regardless o
 while the fan-out rewrites exactly that path (`rename.sh:316-318`). A container run would pass both
 guards, move the store, fail every rewrite, and print the documented partial state — output
 indistinguishable at a glance from the half-apply the gate exists to detect, and caused by the mount
-policy rather than the cascade. → **[FI-42](#fi-42-config-editor-has-no-repo-mounting-broad-mode-and-that-is-two-decisions-not-a-missing-flag)**.
+policy rather than the cascade. → **[FI-42](#fi-42-the-packs-fan-out-resolves-its-write-path-by-member-probe-while-its-read-path-is-operator-aware)**.
 
 **Proposed fix — narrow, at the consumer, not at the shared status:**
 
@@ -2522,7 +2522,7 @@ if it recurs.
 [ADR-0059](cli/decisions/0059-message-classification-and-the-start-warning-gate.md) (Accepted, D1…D15
 + **Amendment A1**, D16…D19) + [design](cli/design/design-warning-gate-and-onboarding-prompts.md).
 Raised by the maintainer 2026-08-06, from repeated field experience. **Quick win, Block A**, designed
-jointly with [A8](#fi-68-cco-project-add-mount---readonly-is-a-no-op-and-no-flag-declares-a-writable-mount).
+jointly with [A8](#fi-68-cco-project-add-mount---readonly-is-a-no-op-and-no-flag-declares-a-writable-mount--fixed).
 🔴 **D19, the full reclassification of every `warn` producer, is still owed before the cycle merges** —
 see the [roadmap](roadmap.md).
 
@@ -2912,7 +2912,7 @@ security guarantee that D4 deliberately *narrowed* so it would be "written true 
 3. **Both** — (1) plus a sentence stating (2)'s residue.
 
 Doing nothing is the only unacceptable answer, because the gap is currently *claimed closed*. Note
-the affinity with [FI-52](#fi-52-the-claude_md-permission-rule-out-reaches-the-matrix-that-produced-it):
+the affinity with [FI-52](#fi-52-the-claudemd-permission-rule-out-reaches-the-matrix-that-produced-it):
 that one is *rule out-reaches matrix*, this one is *matrix out-reaches rule* — the same seam, the
 other way round.
 
@@ -3027,7 +3027,7 @@ degenerates to a range of one, where the notation is pure noise.
 
 **Direction**: render the accepted tokens, not their range. Worth taking the whole prompt while it is
 open rather than patching the format string: it is the same interactive surface as
-[FI-69](#fi-69-the-clone-prompt-never-asks-where-to-clone), one file apart from A5's TTY work, and the
+[FI-69](#fi-69-the-clone-prompt-never-asks-where-to-clone--fixed), one file apart from A5's TTY work, and the
 cheapest moment to make the three consistent is when all three are in hand.
 
 **Effort**: Low.
@@ -3363,7 +3363,7 @@ verifiable before one.
 
 **Status**: 🔴 Measured 2026-08-27, in this repo's own session. **Shipped defect**, not a local
 config accident: the broken pair is in `defaults/global/`, which `cco init` copies into every user's
-`~/.cco/.claude/`. Also a **live instance of [FI-32](#fi-32) / [A3](roadmap.md)** — the cross-scope
+`~/.cco/.claude/`. Also a **live instance of [FI-32](#fi-32-packglobal-collisions-are-undetected-detectcrosstreeconflicts-only-looks-at-the-project-tree) / [A3](roadmap.md)** — the cross-scope
 collision warning — with a measured cost.
 
 **What happened**: `/analyze` was invoked for [FI-79](#fi-79--the-dev-execution-mode-what---dev-sandbox-isolates-and-what-it-leaves-shared).
@@ -3554,7 +3554,7 @@ no reproduction was attempted, and **the trigger was not diagnosed** (see *Unmea
    lead being able to say *"delegate blocked on a trust dialog for `<dir>`"* is worth more than a
    silent hang — and it is blocked today by the `~/.claude.json` read refusal measured above.
 
-**Relation to [FI-61](#fi-61)**: both are *the harness changed the session's gating under us*. FI-61
+**Relation to [FI-61](#fi-61-bypass-permissions-mode-disappeared-mid-session-once)**: both are *the harness changed the session's gating under us*. FI-61
 is watch-not-work with no reproduction; this one has a reproduction path (item 1) and a live cost.
 
 **Effort**: Low to measure the trigger. Unknown to fix. ⚠ Option 4 is an **ADR**, not a patch.
