@@ -1,20 +1,4 @@
-# Handoff — 2026-09-04 · A10.2 wave 1 is MERGED. Wave 2 is gated behind a new analysis. The host steps are DONE.
-
-> ✅ **PARTIALLY SUPERSEDED, same day, by the session that consumed this document.** The two host
-> steps below are **done and measured**, so every 🔴 attached to them is stale:
->
-> - **push** — `develop` is level with `origin/develop` at `930918c`, `0` in both directions;
-> - **rebuild** — `cco.build-ref` reads `develop@930918c`, equal to HEAD ⇒ wave 1 and the hooks fix
->   are **active**, not inert;
-> - **the [FI-85](improvements.md) experiment** — run: three probe forms, **no dialog**, so the
->   `cco start` path is eliminated and **FI-85 is CLOSED** (*resolved, mechanism not isolable*). Its
->   premise was verified rather than assumed, and the gap that made it nearly unverifiable is the new
->   **[FI-89](improvements.md)**.
->
-> ⇒ **The precondition of the cross-cutting analysis is met**; launching it is still the human gate.
-> The [roadmap](roadmap.md) carries the current state — read it first where the two disagree. This
-> document is otherwise unchanged and will be **replaced wholesale** by the next `/handoff`, not
-> patched further.
+# Handoff — 2026-09-04 · The next unit is the ANALYSIS. Its precondition is met and nothing blocks it but the gate.
 
 > **Ephemeral.** The previous handoff was deleted before this was written. It links **out** to the
 > roadmap, ADRs, design and analysis — nothing links back to it.
@@ -24,17 +8,17 @@
 
 ## Where we are
 
-**Phase: between Implementation and Analysis.** [A10.2](roadmap.md) wave 1 (protection) is **merged
-into `develop`**; wave 2 is **not** next. It is gated behind a cross-cutting analysis the maintainer
-ruled on 2026-09-04 — see [*Before wave 2*](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis).
+**Phase: entering Analysis.** Implementation is closed for now: A10.2 wave 1 and the hooks fix are
+merged **and accepted**, the two host steps are done, and [FI-85](improvements.md) is closed. The next
+unit of work is the **cross-cutting analysis** — *session execution identity + concurrency* — and
+**launching it is the maintainer's gate**, the strongest one in `rules/workflow.md`.
 
 ```mermaid
 flowchart TB
-    W1["A10.2 wave 1 · protection<br/>✅ MERGED 471ab4c"] --> HOST["🔴 host: push + rebuild<br/>makes it REAL — both baked"]
-    HK["hooks -d→-e<br/>✅ MERGED d0de776"] --> HOST
-    HOST --> EXP["FI-85 experiment<br/>one throwaway session"]
-    EXP --> AN["🔴 ANALYSIS<br/>execution identity + concurrency<br/>launch = human gate"]
-    AN --> W2["A10.2 wave 2<br/>§6.2 leads it"]
+    W1["A10.2 wave 1 · protection<br/>✅ MERGED + ACCEPTED"] --> AN
+    HK["hooks -d→-e<br/>✅ MERGED + ACCEPTED"] --> AN
+    FI85["FI-85 probe<br/>✅ CLOSED — precondition met"] --> AN
+    AN["🔴 ANALYSIS · execution identity + concurrency<br/>launching it = HUMAN GATE"] --> W2["A10.2 wave 2<br/>§6.2 leads it"]
     W2 --> OV["file-overlay branch<br/>rares' work — verify, then integrate"]
 ```
 
@@ -42,70 +26,63 @@ flowchart TB
 
 | Claim | Measured |
 |---|---|
-| Branch / tree | on **`develop`**, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
-| ✅ **A10.2 wave 1 merged** | `471ab4c` (`--no-ff`), preceded by `a10-2-impl` → the unit branch (`d49d689`, clean). `lib/dev.sh` + `lib/cmd-dev.sh` + the guards + `tests/test_dev_protection.sh` are on `develop` |
-| ✅ **hooks fix merged** | `d0de776` (`--no-ff`). ⚠ The **predicted conflict arrived in the predicted shape** — two independent lints appended at the tail of `tests/test_invariants.sh` — and was resolved by **keeping both**, reconstructed from the two parents after verifying this branch's version is a pure 48-line append. `bin/test --file test_invariants` → **43 passed / 0 failed / 43** |
-| ✅ **Suite on `develop`, after both merges** | **1837 passed / 7 failed / 1844 total**, `Results:` line **present**. ⭐ **The delta closes exactly** against the unit-tree run (1836/7/1843): **+1 passed, +1 total, failed unchanged at 7** — that +1 is `INV-WT`, the lint the hooks fix brought in. So every added test passes and no pre-existing test changed state, which is the strongest form this figure can take. The 7 verified **name for name** (6 × `test_as_*` + `test_paths_symlink_safe_tool_root`), and count and names **agree** |
-| 🔴 **`develop` is AHEAD of `origin/develop`, 0 behind — the push is a HOST step** | detected, not assumed (`rules/git-practices.md`): SSH remote, **no** credential helper, **no** `GITHUB_TOKEN`, `gh` not authenticated. ⚠ **The count is deliberately not written here** — `git rev-list --count origin/develop..develop` is the answer, because a stated count is invalidated by the commit that states it (this handoff's own commit did exactly that, turning 38 into 40) |
-| 🔴 **Neither merge is ACTIVE yet** | `lib/` and `config/hooks/` are **baked**. Wave 1's protections and the hooks fix are inert until a host `./bin/cco build` from `develop` |
-| Image in use | `078fe704`, label `cco.build-ref: feat/devmode/a10-2-protection@74b6164` — built **before** the merges, so it carries A10.1 but **not** wave 1 |
-| 🔴 **git needs an env prefix here** | `dubious ownership` fires **intermittently**; `~/.gitconfig` is a read-only host mount so `git config --global` is not a route. Use `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'` |
+| Branch / tree | on **`develop`** after the handoff merge, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
+| ✅ **Wave 1 + hooks fix ACCEPTED** | on the rebuilt image, by **identity**: `/opt/cco/lib/dev.sh` and `cmd-dev.sh` byte-identical to `develop` and **absent from the previous image** (so presence cannot be inherited); `config/hooks/precompact.sh` and `subagent-context.sh` byte-identical and carrying `[ -e "${dir}.git" ]` — the whole fix being `-d`→`-e`, a stale probe would have shown |
+| ⏹ **[FI-85](improvements.md) CLOSED** | *resolved, mechanism not isolable*. Probe in **3 forms**, **no dialog**. ⚠ The `cco start` path falls as a **sole** cause; the old-image × old-launcher **interaction is permanently untestable** |
+| ✅ **Image is CURRENT for code** | `cco.build-ref: develop@930918c`. ⭐ **HEAD has moved past it and NO rebuild is owed** — measured, `git diff --name-only 930918c..HEAD` is **documentation only**. Do not read the label≠HEAD divergence as staleness without running that diff |
+| 🔴 **`develop` is AHEAD of `origin/develop`, 0 behind — the push is a HOST step** | detected, not assumed (`rules/git-practices.md`): SSH remote, **no** credential helper, **no** `GITHUB_TOKEN`, `gh` not authenticated. ⚠ **No count is written here** — `git rev-list --count origin/develop..develop` is the answer; a stated count is invalidated by the commit that states it |
+| 🔴 **git needs an env prefix here** | `dubious ownership` fires **intermittently** even though uid/gid match; `~/.gitconfig` is a read-only host mount so `git config --global` is not a route. Use `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'` |
 | 🔴 **bash 3.2 cover is PARTIAL** | 5 of 14 changed files were never parsed on the real interpreter — the docker proxy's container limit refuses at **rc 125**, which is *docker's* code and reads as a pass |
+| Suite baseline | **1837 passed / 7 failed / 1844** on `develop`, `Results:` line present, the 7 verified name for name. Not re-run this session: it changed **documentation only** |
 
 ## Gates still open
 
 | Gate | What unblocks it |
 |---|---|
-| 🔴 **push `develop`** | **host only** — this session cannot push. Step 1 of `scratchpad/RUNBOOK-2026-09-04.md` |
-| 🔴 **rebuild from `develop`** | **host only**. Until it runs, wave 1 and the hooks fix are inert. Oracle = the `cco.build-ref` label reads `develop@<sha>`; **empty means 0.6.0 was rebuilt again** ([FI-86](improvements.md)) |
-| 📝 **[FI-85](improvements.md) attribution** | one throwaway session started with the **npm 0.6.0** cco on the current image, then the probe. Prompt returns ⇒ the 0.6.0 `cco start` path, which is the **published** release. No prompt ⇒ closes as *resolved, mechanism not isolable* |
-| 🔴 **launching the analysis** | the maintainer's gate — the strongest one in `rules/workflow.md`. Scope, questions and the requirement to carry verbatim are in the roadmap entry. Home: `environment/analysis/` |
-| 🔴 **2 decisions the lead declined to rule** | the fan-out guard **superset**, and the **two rename guard placements** — both below in *Context*, both user-perceivable, both wave-2 material |
-| 📝 **[FI-86](improvements.md) · [FI-87](improvements.md) · [FI-88](improvements.md)** | FI-86 **proposal 1** (announce the build's ref + `REPO_ROOT`) is one line and **independent** — shippable without the analysis. Everything else in the three is **downstream of it** |
-| **acceptance of wave 1 and of the hooks fix** | host-side, after the rebuild. For the hooks fix: spawn a subagent in a session that has a worktree under `/workspace/` and check the worktree appears in its repo list |
-| **the file-overlay branch** | `feat/claude-view-file-overlays` — **rares' work, scheduled as the unit after A10.2**. Verify his analysis and design, then integrate or correct. ⚠ **144 commits behind `develop`**; ⚠ **out of every cleanup sweep**, local and remote |
+| 🔴 **launching the analysis** | **the maintainer's gate.** Scope, the two questions and the requirement to carry **verbatim** are in the [roadmap entry](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis). Home: `environment/analysis/` |
+| 🔴 **push `develop`** | **host only** — measured above. `git push origin develop` from the Mac |
+| 🔴 **2 decisions the lead declined to rule** | the fan-out guard **superset**, and the **two rename guard placements** — both in *Context*, both user-perceivable, both wave-2 material |
+| 📝 **host-side: the wave-2 refusal wording** | decision 4 (*"not implemented yet"*, never *"unknown command"*) is **unverifiable in-container** — the operator shim answers `cco dev <sub>` with the host-only refusal first, for an invented subcommand too (measured). Run it on the host |
+| 📝 **the doc-anchor convention** | headings carrying mutable status make their anchors break on the edit that changes the status — **demonstrated twice in two commits** this session. Making anchors stable is a convention change, so it is the maintainer's. See *Context* |
+| 📝 **[FI-86](improvements.md) proposal 1** | announce the build's ref + `REPO_ROOT`. One line, **independent** of the analysis. Everything else in FI-86/87 is downstream of it |
+| 📝 **[FI-89](improvements.md) proposals 1–2** | *recording* which cco launched a session is a **prerequisite** of the analysis and independent of its ruling; *acting* on divergence is the analysis's. Do not merge the two |
+| **the file-overlay branch** | `feat/claude-view-file-overlays` — **rares' work, the unit after A10.2**. Verify his analysis and design, then integrate or correct. ⚠ **out of every cleanup sweep**, local and remote — it is the only unmerged branch |
 | 📝 **the `_secret_scan_staged` pipefail contract** | raised by A2's review, **still never ruled** |
-| **A1's roadmap entry → [roadmap-history.md](roadmap-history.md)** | ~450 lines of a closed unit; its branch is gone, so the automatic trigger can never fire again |
+| **A1's roadmap entry → [roadmap-history.md](roadmap-history.md)** | ~450 lines of a closed unit; its branch is gone, so the automatic trigger can never fire again — it needs a decision, not a trigger |
 | **[A9](roadmap.md) · [A2](roadmap.md) · [A3](roadmap.md) · [A6](roadmap.md) · [A7](roadmap.md) · [A12](roadmap.md)** · FI-58 leftovers · [FI-72](improvements.md) · FI-73 · FI-74 · FI-76 · FI-78 · FI-81 · FI-82 · FI-83 · FI-84 | the rest of Block A |
 
 ## How to resume
 
-1. `git branch --show-current` — host and container share one working tree. Expect **`develop`**.
-2. **Read `scratchpad/RUNBOOK-2026-09-04.md`** — it is the maintainer's, gitignored, and holds the
-   four host steps (push · rebuild · the FI-85 experiment · back to normal) with the oracle for each.
-   ⚠ If it is gone, the maintainer deleted it after use; the same steps are recoverable from the
-   gates table above.
-3. **Confirm the rebuild landed** before trusting anything about wave 1:
-   ```
-   cco whoami        # must print:  image built from: develop@<sha>
-   ```
-   ⚠ That line **does not exist at all** in 0.6.0's `whoami` — its absence means the old image is
-   still in use, not that the field is empty.
-4. **The next unit of work is the analysis, not wave 2.** Read the roadmap entry
-   [*Before wave 2*](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)
-   first; it carries the two questions and the maintainer's requirement verbatim.
-5. Background for it: [FI-86](improvements.md), [FI-87](improvements.md), [FI-88](improvements.md),
-   [ADR-0060](engineering/decisions/0060-developer-execution-mode.md) and
-   [design §6.2](engineering/design/dev-execution-mode.md).
-
-⚠ **Do NOT read the decision clinic to find out what to build.**
-[`engineering/analysis/dev-execution-mode-decisions.md`](engineering/analysis/dev-execution-mode-decisions.md)
-is **historical** — read it only to see *why* an alternative was rejected.
+1. `git branch --show-current` — expect **`develop`**; host and container share one working tree.
+2. **Read the roadmap entry first**:
+   [*Before wave 2 — session execution identity & concurrency*](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis).
+   It carries the **two questions**, what is in and out of scope, and **the maintainer's requirement,
+   which must be carried into the analysis verbatim**.
+3. **Do not start wave 2.** §6.2 *is* the divergence policy applied at `cco start`; specifying it
+   before deciding which combinations are legitimate builds the wrong thing.
+4. Background, in this order:
+   [ADR-0060](engineering/decisions/0060-developer-execution-mode.md) ·
+   [design §6.2](engineering/design/dev-execution-mode.md) ·
+   [FI-88](improvements.md) (the harness identity — the analysis's question 2) ·
+   [FI-89](improvements.md) (the launcher identity — its prerequisite) ·
+   [FI-86](improvements.md) · [FI-87](improvements.md).
+5. ⚠ **Do NOT read the decision clinic to find out what to build.**
+   [`engineering/analysis/dev-execution-mode-decisions.md`](engineering/analysis/dev-execution-mode-decisions.md)
+   is **historical** — read it only to see *why* an alternative was rejected.
 
 ## Tasks
 
 The [roadmap](roadmap.md) is the single source of truth for status; this list points at it.
 
-- [x] ✅ **Host: push `develop`** — done; `develop` level with `origin/develop` at `930918c`
-- [x] ✅ **Host: `./bin/cco build` from `develop`** — done; label reads `develop@930918c`, equal to HEAD
-- [x] ✅ **[FI-85](improvements.md) experiment** — run 2026-09-04, no dialog in 3 forms ⇒ **FI-85 CLOSED**; raised [FI-89](improvements.md)
-- [ ] 🔴 **Launch the analysis** (human gate) — execution identity + concurrency, [roadmap](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)
+- [ ] 🔴 **Launch the analysis** (human gate) — execution identity + concurrency, [roadmap](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis); write it under `environment/analysis/`
+- [ ] 🔴 **Host: push `develop`** — this session cannot (measure the count, never quote one)
 - [ ] 🔴 **Rule the two wave-1 decisions** (fan-out superset · rename guard placement) — see *Context*
+- [ ] 📝 **Host: verify the wave-2 refusal wording** — *"not implemented yet"*, not *"unknown command"*; in-container the shim answers first
 - [ ] 📝 **Ship [FI-86](improvements.md) proposal 1** — `cco build` prints its ref and `REPO_ROOT`. One line, independent of the analysis
+- [ ] 📝 **Decide the doc-anchor convention** — and consider a suite lint for internal anchors (see *Context*)
 - [ ] ▶ **A10.2 wave 2**, respecified by the analysis — §6.2 leads it, then `cco dev seed|reset|list|config|project` · `clean` scoping + `--images` · fixtures · `project.dev.yml`
 - [ ] **Tests for wave 2** by an independent role, derived from the design. Each new guard shown to **fail when neutralised** before its pass is believed
 - [ ] **Living docs for A10.2** — `docs/users/reference/cli.md` §3.34, `changelog.yml`, **rewrite `CONTRIBUTING.md`'s dev section**, and **a "dev vs distributed" explanation**. ⭐ A maintainer ruling, not optional polish
-- [ ] **Accept wave 1 and the hooks fix** after the rebuild
 - [ ] **Fix the test-file env leak** — `tests/test_dev_mode.sh` and `tests/test_dev_sandbox.sh` unset `CCO_DEV_SANDBOX_ROOT` but **not** `CCO_DEV_ROOT`
 - [ ] **Cover the two untested guarded writers** — `cco project import` and `cco repo rename`, named in design §5.2's table and driven by **no test**
 - [ ] **Finish the bash 3.2 cover** — 5 of 14 files. ⚠ One file per invocation: `bash -n` reads only the **first** file argument
@@ -117,15 +94,19 @@ The [roadmap](roadmap.md) is the single source of truth for status; this list po
 
 ## Context
 
-### The analysis, and why it is not a detour
+### What FI-85's closure hands the analysis — this is why it was a precondition
 
-⭐ **Wave 2 contains §6.2, and §6.2 *is* the divergence policy applied at `cco start`.** Specifying it
-before deciding which combinations are legitimate would build the wrong thing. Two questions that
-cannot be answered apart — a policy without enforcement cannot be imposed at runtime; locking rules
-without a policy do not know what they protect. The roadmap entry holds both, plus **the maintainer's
-requirement, to be carried verbatim**: *a system that stops working is wrong; one that requires a
-restart, says so explicitly and keeps working on the stale version — or forces the restart when
-divergence is dangerous — is correct, if explicit and designed.*
+The roadmap entry said the analysis was *"preceded by closing FI-85's attribution, so it opens on a
+fact rather than three candidates."* That is now true, and the fact it opens on is **specific**: of
+the three candidates the only survivor is *a `claude` binary swapped under a live session* — which is
+**already the analysis's question 2** and [FI-88](improvements.md)'s subject. The analysis does not
+merely lose a blocker; it inherits a measured starting point.
+
+⚠ **Two limits on the word "eliminated"**, both in [FI-85](improvements.md) and both easy to over-read:
+the `cco start` path falls as a **sole** cause, not as an interaction with the old image — and that
+interaction is now **permanently untestable**, the symptomatic image being gone. And *"the old image
+is gone"* is true only of the **symptomatic** one; `claude-orchestrator-dev:latest` still exists under
+a different tag, which no plain `cco start` selects.
 
 ### 🔴 Two decisions the lead deliberately did NOT rule
 
@@ -147,65 +128,55 @@ divergence is dangerous — is correct, if explicit and designed.*
    reset`, **no `--force`**. Design §8.1.
 3. **The documentation scope of A10.2 is widened** — see Tasks.
 4. **Wave 1 stands alone**: refusals name wave-2 verbs with *"not implemented yet"* rather than
-   *"unknown command"*. ⭐ **This is what made merging wave 1 without wave 2 anticipated rather than a
-   shortcut.**
+   *"unknown command"*. ⭐ This is what made merging wave 1 without wave 2 anticipated rather than a
+   shortcut. ⚠ **Not verifiable in-container** — see the gates table.
 
-### 🔴 [FI-85](improvements.md) — what was learned, and what was got wrong three times
+### The doc-anchor fragility — measured twice, and the decision is open
 
-The symptom is **gone**; the cause is **located, not isolated**. What matters for the next session is
-the epistemic record, because the same error was made three times in two sessions:
+Eleven internal `](#…)` anchors in `improvements.md` and `roadmap.md` pointed at no heading; all
+predated the session and were repaired. **Two causes**: a heading that gained a status suffix after
+the link was written (`✅ fixed`, `— CLOSED 2026-08-27`), and two bare ids (`#fi-32`, `#fi-61`) that
+were never valid. One, FI-42's, named a title **no revision of the file ever had** (`git log -S`) — it
+was repaired to what its visible label already promised, not reinterpreted.
 
-1. blamed cco config + a hook remedy — refuted;
-2. blamed a Claude Code auto-update and **wrote "CAUSE IDENTIFIED" into a document** — refuted the next
-   day (the dialogs reproduced under 2.1.260 in the same container and image);
-3. blamed the repo-native `.claude/settings.local.json` — the test was **inconclusive**, and this time
-   it was recorded as inconclusive rather than as a refutation.
-
-⭐ **An exclusion plus a correlation is not a cause.** E1 exonerated this project's configuration by
-measurement; three candidates remain and only one is still testable. Full elimination table in the FI.
-
-🔑 **The workaround, still in force**: in a command containing a **pipeline**, give `grep` an
-**absolute** path, or drop the `cd`. It is **not** "keep commands simple" — four-statement commands
-and `sed` pipelines both measured clean.
-
-### Measurement traps paid, and the new ones
-
-- 🔴 **A silent no-op replace reports success.** A `python` string replace that matched **nothing**
-  still wrote the file and printed *"updated"*. Use a tool that **fails on no-match**, or assert the
-  content changed — never that the write happened.
-- 🔴 **The exit code of `grep … | sed` is `sed`'s.** Fallen into a third time this session: a
-  `grep -q … | sed` guard read as success on an empty match. Test with `grep -q` alone.
-- 🔴 **An image's `Created` is not a build time** — a fully cached `docker build` re-tags an identical
-  image and leaves the timestamp. The **label** is the oracle.
-- 🔴 **`cco --version` is blind across install provenances** — same string from npm and from a clone.
-  `provenance` + `REPO_ROOT` discriminate; `which cco` answers PATH order.
-- 🔴 **A diagnostic message describes the analyzer's limit, not the command.** Two FI-85 hypotheses
-  were built on one dialog's wording and both died.
-- 🔴 **A file-count oracle does not discriminate a destroying guard** when the remedy re-creates what
-  it destroyed — use a **sentinel**, i.e. identity, never the number. And an **rc-and-wording oracle
-  does not either**: the refusal was entirely correct while the config had already been deleted.
-  **Only survival caught it.**
-- ⚠ `assert_refused … "cco"` asserts **nothing** — every message that command prints contains *"cco"*.
-- ⚠ **Process substitution renders EMPTY inside the runner's capture** — write manifests to files.
-- ⚠ **A named list is a lower bound**, including **a design's own prescribed enumeration command**:
-  two writers reach `<repo>/.cco` through a *resolver*, invisible to the mandated grep.
+⭐ **The fragility then demonstrated itself**: retitling A10.2 to carry *ACCEPTED* broke the `#a102--…`
+anchor **one commit after it was repaired**. An anchor that embeds a unit's status breaks on the edit
+that changes the status. ▶ Two candidate remedies, **neither taken** — a convention change is the
+maintainer's: give headings stable explicit anchors, or add a **suite lint** for internal anchors
+(the throwaway linter used here is described below).
 
 ### Non-obvious things the next session would otherwise rediscover
 
-- ⭐ **In a git worktree `.git` is a FILE, not a directory** — proven again in isolation 2026-09-04
-  (116 bytes, `gitdir: …`), so `-d` is FALSE and `-e` TRUE. That is the whole content of the hooks
-  fix, and its correctness rests on that git fact — **not** on any FI-85 diagnosis, despite having
-  been found during that investigation.
-- ⭐ **This project's sessions mount ~30 individual per-file binds** under `/workspace/.claude/`.
-  That is the live subject of the file-overlay branch.
+- ⭐ **A label≠HEAD divergence is not staleness by itself.** Measure with
+  `git diff --name-only <build-ref>..HEAD`: documentation-only means **no rebuild is owed**. This is
+  the very reasoning the analysis has to systematise.
+- ⭐ **A session can be asked which cco *launched* it, but only by accident** — two artefacts the host
+  writes and the image does not: the `/etc/cco/agents-report` mount (ADR-0058) and
+  `CCO_CLAUDE_ENTRIES` (ADR-0057), both absent in `v0.6.0`. That inference **decays** as launchers age
+  out, which is exactly why [FI-89](improvements.md) exists.
+- ⭐ **A measuring instrument can manufacture false FAILURES, not only false passes.** The anchor
+  linter reported **5, then 19, then 8** broken links on an unchanged file — a wrong slugifier, twice,
+  in opposite directions (it must strip `[label](url)` inside headings, and must **not** collapse
+  runs of spaces — the doubled hyphen in `fi-88--…` comes from exactly that). The remedy that worked
+  is a **self-test inside the tool**: slugify two headings whose anchor is known to work and refuse to
+  run if it cannot reproduce them. And **pre-existence is measured**, by re-running the tool against
+  `git show <sha>:<file>`, never inferred from "I did not touch it".
+  ⚠ **If that lint is ever built into the suite, it must skip code spans**: the throwaway one flagged
+  *this document*, matching the anchor syntax quoted inside backticks two paragraphs above. Same class
+  as the open task on INV-CCOSPEC's Rule B, which fires on the prose of a message.
+- ⭐ **In a git worktree `.git` is a FILE, not a directory** (116 bytes, `gitdir: …`) — `-d` is FALSE,
+  `-e` TRUE. That is the whole content of the hooks fix, and its correctness rests on that git fact.
+- ⭐ **This project's sessions mount ~30 individual per-file binds** under `/workspace/.claude/`. That
+  is the live subject of the file-overlay branch.
 - `isolation: worktree` on the Agent tool is **refused** in this repo — create the worktree by hand.
+- 📝 Minor surface note, not a defect claim: in-container, `cco dev <nonexistent-subcommand>` answers
+  *"is host-only"*. That is the shim's **verb-level** gating showing through.
 
 ## Reference documents
 
-- [roadmap.md](roadmap.md) — the SSOT. **A10.2** and **[Before wave 2](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)** are the open entries
-- [improvements.md](improvements.md) — **FI-86 · FI-87 · FI-88 new**; **FI-85 rewritten twice**
+- [roadmap.md](roadmap.md) — the SSOT. **[Before wave 2](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)** is the open entry
+- [improvements.md](improvements.md) — **FI-85 closed**, **FI-89 new**; FI-86 · FI-87 · FI-88 open
 - [engineering/decisions/0060-developer-execution-mode.md](engineering/decisions/0060-developer-execution-mode.md) — the contract, six amendments
 - [engineering/design/dev-execution-mode.md](engineering/design/dev-execution-mode.md) — the *how*; **§6.2** is wave 2's first item and the analysis's subject
 - [engineering/analysis/dev-execution-mode.md](engineering/analysis/dev-execution-mode.md) — the approved analysis
 - [engineering/analysis/dev-execution-mode-decisions.md](engineering/analysis/dev-execution-mode-decisions.md) — the clinic, **historical**
-- `scratchpad/RUNBOOK-2026-09-04.md` — the host steps, **the maintainer's and gitignored**; deleted after use
