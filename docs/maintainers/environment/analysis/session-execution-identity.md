@@ -155,6 +155,20 @@ versions/  directory mtime          Sep 4 07:31
 
 ⇒ **2.1.257 is gone** (FI-88 measured it present on 09-03). The `versions/` directory mtime of **07:31 today** dates the prune. And the container started at **10:14:43** while the `claude` process (pid 98) started at **11:06:34** — **the harness process restarted ~52 minutes into a live container**, which is exactly FI-88's mechanism observed again, in a second independent instance.
 
+🔴 **CORRECTION — 2026-09-04, same day, by the sub-analysis this GC-4 split spawned.** The sentence
+above is **retracted**. `ps lstart` is **not a valid process-age oracle in this environment**: it is
+an arithmetic reconstruction (`btime + starttime/HZ`) and here it is off by a constant **+3110 s on
+every PID**, which no real re-exec can produce. The oracle that discriminates needs no clock at all —
+the **difference** between two processes' `starttime` tick counts — and it reads **45 ticks (0.45 s)**
+between PID 1 and `claude`, where a re-exec 52 minutes in would read ~311 000. `docker inspect`
+(`StartedAt 10:14:43.052Z`) and `/proc/1` mtime (`10:14:43.101`) independently place both at container
+start. ⇒ **no mid-session re-exec occurred**, and this project holds **no measurement** that one ever
+does — nor any that it cannot (owed: HV-1). What survives of the paragraph is the **prune** (2.1.257
+gone, `versions/` mtime 07:31), which is a different mechanism on a different object. Evidence:
+[harness-update-orchestration.md](harness-update-orchestration.md) §Block 1.4. ⚠ The cause of the
+`ps` skew is **not** determined — `btime + /proc/uptime` equals wall-clock now exactly, and
+`CLOCK_BOOTTIME − CLOCK_MONOTONIC` is `0.000 s`, so neither explanation holds.
+
 ⭐ **A precedent already in the tree, and nobody has named it**: `--dev` redirects `CCO_CACHE_HOME` (`lib/paths.sh:773`), and the install dir hangs off `_cco_cache_dir` (`lib/paths.sh:76-77`). ⇒ **a dev session already gets its own Claude Code install directory.** Forking the harness install per environment is not a new mechanism to invent; it is implemented, shipped, and untested for this purpose.
 
 ---
@@ -181,6 +195,11 @@ versions/  directory mtime          Sep 4 07:31
 | 14 | any | any | **the running version pruned from `versions/`** | **illegitimate** | measured twice: 2.1.257 present 09-03, absent 09-04, `versions/` mtime 07:31. A session's interpreter can be deleted underneath it | nobody |
 | 15 | two sessions, different `claude-version` intents | any | one global CONFIG knob | **structurally impossible today — a named gap** | `lib/paths.sh:98-100`: the knob is a single machine-global value. There is no per-project harness pin, so "pin this long session" cannot be expressed without freezing every session | — |
 | 16 | any | any | **concurrent entrypoint re-pin** | **illegitimate** | `config/entrypoint.sh` `rm -rf "$CLAUDE_BIN"` before install, against one shared marker and one shared launcher path. Two containers starting with different `CLAUDE_CODE_VERSION` requests race on both. Not reproducible from inside (H4) | nobody |
+
+🔴 **CORRECTION — 2026-09-04**: **row 13 is not a measured state.** A binary swap under a live
+process is documented as impossible for the TUI (*"applies on the next launch, never mid-session"*)
+and is prevented structurally by inode binding. The row that survives as a real hazard is **row 14**,
+the prune. See the correction in §Identity axis 3.
 
 ### Candidate cross-testing workflows, derived from the repo — for the maintainer to **correct and extend**
 
@@ -231,6 +250,13 @@ sequenceDiagram
     CACHE-->>CACHE: prune removes 2.1.257 (07:31)
     Note over S1: harness process re-execs 11:06:34<br/>onto a binary installed 6h22m earlier
 ```
+
+🔴 **CORRECTION — 2026-09-04**: in the table above, the **Claude Code install dir** row's
+*"Propagation to a live session: **immediate**"* is **wrong**, and the diagram's *"harness process
+re-execs 11:06:34"* note with it. Propagation is **not** immediate: a live process holds the inode,
+and the boundary is the **next `claude` process start** — under cco, `exit` → `cco start`. The row's
+*"mutable while a session is live"* stays **yes** for the directory, but what mutates is the *symlink*
+and the *file set*, never the running process's binary. See §Identity axis 3's correction.
 
 **The asymmetry is the finding.** The image is safe by construction — Docker's content addressing already gives the property the maintainer's requirement asks for: a live session *keeps working on the stale version*, silently. What it does **not** do is *say so explicitly*. The harness has the opposite problem: it is neither stable **nor** explicit.
 

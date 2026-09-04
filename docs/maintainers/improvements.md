@@ -4149,8 +4149,23 @@ Three properties, each measured, and it is their **conjunction** that bites:
    since **the previous day at 15:23** had its `claude` process restart at **04:51** onto it. ⇒ the
    running binary changed under a live container, and the on-disk state it reads was laid down by the
    version before.
+   🔴 **CORRECTION — 2026-09-04**: property 2 is **retracted as unmeasured**. Both the `04:51` figure
+   here and the second instance recorded in
+   [`environment/analysis/session-execution-identity.md`](environment/analysis/session-execution-identity.md)
+   were read from `ps lstart`, which on this host is an arithmetic reconstruction off by a **constant
+   +3110 s on every PID**. The clock-free oracle — the *difference* between two processes' `starttime`
+   tick counts — shows `claude` starting **0.45 s** after PID 1, i.e. at container start; and official
+   documentation states updates apply *"on the next launch, never mid-session"*. ⇒ **the running
+   binary changing under a live container is neither established nor disproven; it was never
+   measured** (owed: HV-1 in
+   [`environment/analysis/harness-update-orchestration.md`](environment/analysis/harness-update-orchestration.md)).
+   The original text is left readable above. ⭐ **Fourth lesson of this file's own class, and a new
+   variety**: the earlier three were about generalising from too little evidence — here the evidence
+   was ample and the **instrument** was wrong.
+
 3. 🔴 **Pruned while sessions are live.** **2.1.257 was present on 2026-09-03 and gone on 2026-09-04.**
-   A session's own binary can be deleted underneath it.
+   A session's own binary can be deleted underneath it. ⭐ **This is now the only confirmed hazard of
+   the three.**
 
 ⚠ This is by design (ADR-0039: Claude Code is not baked; the entrypoint installs it into a persistent
 CACHE mount that auto-updates in place). The defect is **not** the auto-update — it is that the
