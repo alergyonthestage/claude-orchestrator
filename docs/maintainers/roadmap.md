@@ -11,7 +11,10 @@
 > `930918c`, measured `0` in both directions) and the image is **rebuilt from `develop`**, verified by
 > the only oracle that discriminates ([FI-86](improvements.md)): the `cco.build-ref` label reads
 > `develop@930918c` — non-empty, and equal to HEAD. ⇒ **wave 1's protections and the hooks fix are
-> ACTIVE**, no longer baked-and-inert.
+> ACTIVE**, no longer baked-and-inert — and both are now ✅ **ACCEPTED**, measured on that image by
+> identity (the new `lib/dev.sh` could not have been inherited; the hooks carry `-e`, not `-d`).
+> ⚠ One wave-1 check is **host-side only**: the wave-2 refusal wording, which the operator shim
+> answers before wave 1's code is reached.
 >
 > 🔴 **Wave 2 is now PRECEDED by a cross-cutting analysis** — the maintainer's ruling of 2026-09-04.
 > Two questions that cannot be answered apart: **which CLI↔image↔harness combinations are legitimate**
@@ -833,7 +836,7 @@ worktree isolation*) stays a separate, larger unit and is now pulled by real dem
 
 #### ✅ A11 — no verb answers "which cco am I running, from where" ([FI-80](improvements.md)) — **CLOSED 2026-08-27**
 
-Both halves shipped — the `cco CLI` identity block on `whoami`'s host branch, and `LABEL cco.build-ref` — and **merged into `develop` 2026-09-01**. The label was verified on a host and **discriminates**, carrying the exact branch ref: that is what made it A10's measuring instrument, and the only identity channel that works from a session. ⚠ Its **three deliberate residues** stay open and undecided; one of them, the `cco start` CLI↔image divergence warning, is scheduled inside [A10.2](#a102--protection-and-tooling---wave-1-merged-into-develop-2026-09-04---wave-2-gated-behind-an-analysis). The full entry is in [roadmap-history.md](roadmap-history.md#block-a--the-dev-mode-identity-cycle-a11-and-a101-merged-2026-09-01).
+Both halves shipped — the `cco CLI` identity block on `whoami`'s host branch, and `LABEL cco.build-ref` — and **merged into `develop` 2026-09-01**. The label was verified on a host and **discriminates**, carrying the exact branch ref: that is what made it A10's measuring instrument, and the only identity channel that works from a session. ⚠ Its **three deliberate residues** stay open and undecided; one of them, the `cco start` CLI↔image divergence warning, is scheduled inside [A10.2](#a102--protection-and-tooling---wave-1-merged-and-accepted-2026-09-04---wave-2-gated-behind-an-analysis). The full entry is in [roadmap-history.md](roadmap-history.md#block-a--the-dev-mode-identity-cycle-a11-and-a101-merged-2026-09-01).
 
 #### A10 — the dev execution mode ([FI-79](improvements.md)) — ✅ **A10.1 MERGED 2026-09-01** · ▶ **A10.2 IS NEXT**
 
@@ -874,14 +877,30 @@ gave**, and it is why the pinned `tests/test_dev_sandbox.sh:75-86` stays green *
 
 🔴 **One gate still owed, and it is host-only by construction**: a real `cco build` under `--dev` producing `claude-orchestrator-dev:latest` while leaving `claude-orchestrator:latest` untouched, **verified with `docker image inspect` on both tags** — never `docker run` (FI-82, empty stdout in-session), never `cco --version` (non-discriminating, ADR-0060 M3). `--dev` refuses in-container, so no session can close it. The full entry is in [roadmap-history.md](roadmap-history.md#block-a--the-dev-mode-identity-cycle-a11-and-a101-merged-2026-09-01).
 
-##### A10.2 — protection and tooling — ✅ **WAVE 1 MERGED INTO `develop` 2026-09-04** · ▶ wave 2 gated behind an analysis
+##### A10.2 — protection and tooling — ✅ **WAVE 1 MERGED AND ACCEPTED 2026-09-04** · ▶ wave 2 gated behind an analysis
 
 ✅ **Wave 1 is MERGED** (`471ab4c`, `--no-ff`) after `a10-2-impl` → the unit branch (`d49d689`, clean).
 Suite on the merged unit tree: **1836 passed / 7 failed / 1843 total**, `Results:` line present, the 7
-verified **name for name**; both oracles (count and names) agree. ⚠ **Acceptance is still owed** — the
-image in use was built from the unit branch *before* the merge, and `config/hooks/` plus `lib/` are
-baked, so wave 1's protections and the hooks fix are inert until a host `./bin/cco build` from
-`develop`.
+verified **name for name**; both oracles (count and names) agree.
+
+✅ **ACCEPTED 2026-09-04, on the rebuilt image** (`cco.build-ref: develop@930918c`) — the acceptance
+that was owed while `lib/` and `config/hooks/` were baked-and-inert. Measured **from inside a session
+started on that image**, by identity rather than by behaviour, because the question is *"is the merged
+code the code that runs"*:
+
+| What | Measured |
+|---|---|
+| wave 1's new code is live | `/opt/cco/lib/dev.sh` and `/opt/cco/lib/cmd-dev.sh` exist and are **byte-identical** to `develop`. ⭐ **The oracle discriminates**: neither file existed at all in the previous image, so their presence cannot be inherited |
+| `cco dev` is reachable | prints wave 1's surface — `restore`, `--clean`, `--dry-run` |
+| the hooks fix is live | `config/hooks/precompact.sh` and `config/hooks/subagent-context.sh` are byte-identical to `develop`, and both carry `[ -e "${dir}.git" ]`. ⭐ **Discriminating by construction** — the whole fix is `-d` → `-e`, one character, and the probe that read it would have shown a baked `-d` |
+
+⚠ **One thing acceptance could NOT reach from a session, and it is not a failure**: decision 4's
+wording — wave-2 verbs refusing with *"not implemented yet"* rather than *"unknown command"* — is
+**unverifiable in-container**. The operator shim answers `cco dev <sub>` with the **host-only**
+refusal before wave 1's code is reached, and it does so for an **invented** subcommand too (measured:
+`cco dev nonesistente` → same refusal, rc 2). ⇒ that check is **host-side**, and the shim's verb-level
+gating is what hides it. 📝 Minor surface note, not claimed as a defect: telling a user that a
+subcommand which does not exist *"is host-only"* is the gating granularity showing through.
 
 🔴 **Wave 2 does NOT start next.** It is gated behind
 *[Before wave 2](#before-wave-2--session-execution-identity--concurrency-analysis)* — the maintainer's
