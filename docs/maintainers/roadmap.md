@@ -7,8 +7,11 @@
 > **Last updated: 2026-09-04** — ✅ **A10.2 wave 1 is MERGED into `develop`** (`471ab4c`, `--no-ff`),
 > and so is the hooks worktree-probe fix (`d0de776`) — the predicted `test_invariants.sh` conflict
 > arrived in the predicted shape and was resolved by **keeping both lints** (43/0/43 on that file).
-> 🔴 **`develop` is AHEAD of `origin/develop` and the push is a HOST step** — measured:
-> SSH remote, no credential helper, no token, `gh` not authenticated.
+> ✅ **Both host gates are CLOSED.** `develop` is **pushed** (level with `origin/develop` at
+> `930918c`, measured `0` in both directions) and the image is **rebuilt from `develop`**, verified by
+> the only oracle that discriminates ([FI-86](improvements.md)): the `cco.build-ref` label reads
+> `develop@930918c` — non-empty, and equal to HEAD. ⇒ **wave 1's protections and the hooks fix are
+> ACTIVE**, no longer baked-and-inert.
 >
 > 🔴 **Wave 2 is now PRECEDED by a cross-cutting analysis** — the maintainer's ruling of 2026-09-04.
 > Two questions that cannot be answered apart: **which CLI↔image↔harness combinations are legitimate**
@@ -18,13 +21,18 @@
 > applied at `cco start`**, so specifying it before the analysis would build the wrong thing. See
 > *[Before wave 2](#before-wave-2--session-execution-identity--concurrency-analysis)*.
 >
-> 📝 **[FI-85](improvements.md) — cause LOCATED, not isolated, and one earlier claim RETRACTED.** This
-> block previously said the cause was a Claude Code auto-update; that was **refuted** (the dialogs
-> reproduced under 2.1.260 in the same container). E1 removed the symptom and **exonerated this
-> project's configuration by measurement**. Three new entries: **[FI-86](improvements.md)** (`cco build`
-> never says which tree it bakes), **[FI-87](improvements.md)** (a clone without `--dev` announces it
-> will overwrite the real image, then does), **[FI-88](improvements.md)** (the Claude Code install is a
-> shared, mutable, pruned mount and a session's harness identity is never recorded).
+> ⏹ **[FI-85](improvements.md) is CLOSED — resolved, mechanism not isolable.** The separating
+> experiment ran 2026-09-04 on the rebuilt image with the **0.6.0** launcher: three probe forms, **no
+> dialog** in any ⇒ the `cco start` path is **eliminated**. Only *a `claude` binary swapped under a
+> live session* survives, and it is a **watch, not a test**. ⚠ Eliminated as a **sole** cause — the
+> old-image × old-launcher interaction is permanently untestable. ⭐ **This closes the precondition the
+> cross-cutting analysis was waiting on.** One earlier claim was **retracted** along the way (the
+> auto-update); the epistemic record is in the entry, not here. Four entries came out of the
+> investigation: **[FI-86](improvements.md)** (`cco build` never says which tree it bakes),
+> **[FI-87](improvements.md)** (a clone without `--dev` announces it will overwrite the real image,
+> then does), **[FI-88](improvements.md)** (the Claude Code install is a shared, mutable, pruned mount
+> and a session's harness identity is never recorded), and **[FI-89](improvements.md)** (a session
+> never records which cco *launched* it, and the launcher can differ from the image).
 >
 > **2026-09-03** — **A11 and A10.1 are closed, merged and ACCEPTED**; both entries
 > moved to
@@ -147,17 +155,15 @@ narrative, the lessons, and the per-stage records live in
   `--no-ff` merges in that order: `6208228` (the five A5/A8 units) and `90c1391` (ADR-0038 + design).
   Both feature branches were deleted locally with `-d` — it did not refuse, and `git log develop..<b>`
   was **0 for both** before the deletion.
-  🔴 **`develop` is AHEAD of `origin/develop`, 0 behind — the push is OPEN and is a HOST step.**
-  Measured 2026-09-04: SSH remote (`git@github.com:…`), **no** credential helper, **no** `GITHUB_TOKEN`,
-  `gh` not authenticated ⇒ this session cannot push, detected rather than assumed
-  (`rules/git-practices.md`). They are A10.2 wave 1 (`471ab4c`) + the hooks worktree-probe fix
-  (`d0de776`) + the session's documentation. ⚠ **No count is written here on purpose** — measure it with
+  ✅ **`develop` is LEVEL with `origin/develop`** — measured 2026-09-04 at `930918c`, `0` in both
+  directions. The push carried A10.2 wave 1 (`471ab4c`), the hooks worktree-probe fix (`d0de776`) and
+  the session's documentation. It was a **host step**, detected rather than assumed: SSH remote
+  (`git@github.com:…`), **no** credential helper, **no** `GITHUB_TOKEN`, `gh` not authenticated
+  (`rules/git-practices.md`). ⚠ **No count is written here on purpose** — measure it with
   `git rev-list --count origin/develop..develop`. A stated count is invalidated by the commit that
   states it, and it happened again on 2026-09-04: the roadmap and handoff commits saying *38* made it *40*.
-  *(Superseded: `develop` was LEVEL with `origin/develop` — measured 2026-08-22 (`git rev-list --count
-  origin/develop..develop` = 0). That push happened host-side and that gate was closed;)*
-  `origin/feat/cli/start-warning-gate` is gone too. The only remote feature branch left is
-  `origin/feat/claude-view-file-overlays`, which is rares' and stays.
+  The only remote feature branch left is `origin/feat/claude-view-file-overlays`, which is rares' and
+  stays.
   ✅ **`origin/feat/cli/start-warning-gate` is GONE** — measured 2026-08-27, `git branch -r` lists
   only `origin/develop`, `origin/main` and `origin/feat/claude-view-file-overlays`. This row said it
   *"still exists"* while the row above it, in the same paragraph, already said it had been deleted:
@@ -961,8 +967,16 @@ one session pulling the binary out from under another.
 policy at production, at start, and at consumption. **Out of scope**: FI-86 proposal 1 (`cco build`
 announcing its ref and `REPO_ROOT`), which is one line and independent of every decision here.
 
-⚠ **Preceded by**: closing [FI-85](improvements.md)'s attribution, so the analysis opens on a fact
-rather than three candidates. ⚠ **Touches** ADR-0039 (Claude Code is not baked; it auto-updates in a
+✅ **The precondition is MET (2026-09-04)** — [FI-85](improvements.md)'s attribution is closed, so the
+analysis opens on a fact rather than three candidates. What it **inherits** is that fact: the only
+surviving candidate is *a `claude` binary swapped under a live session*, which is question 2's subject
+and [FI-88](improvements.md)'s.
+
+⭐ **[FI-89](improvements.md) joins the scope, on one side only.** *Recording* which cco launched a
+session is a **prerequisite** of the divergence policy and independent of how it is ruled — the
+analysis cannot decide which CLI↔image pairs are legitimate while a session cannot say which CLI
+started it. *Acting* on a detected divergence is this analysis's to rule, and must not be
+pre-empted. ⚠ **Touches** ADR-0039 (Claude Code is not baked; it auto-updates in a
 CACHE mount), ADR-0060 (dev mode), and B1/B2's naming namespace — so it is genuinely cross-cutting and
 its home is `environment/analysis/`.
 
@@ -1347,7 +1361,7 @@ Each is independent and rides the shipped substrate. None blocks anything in A�
 | FI-4 — per-project `model:` · `cco project edit` | Quick wins: `model:` in `project.yml` → `claude --model`; open `project.yml` in `$EDITOR` and regenerate compose |
 | **Developer-mode residue** | ⏹ **PROMOTED 2026-08-27 out of this list** → **[A10](#a10--the-dev-execution-mode-fi-79)** ([FI-79](improvements.md)), with **[A11](#a11--no-verb-answers-which-cco-am-i-running-from-where-fi-80)** ([FI-80](improvements.md)) ahead of it. 🔴 **This row scoped the remainder as *ergonomics* and that was wrong** — the analysis measured the image tag, the CLI↔image handshake and a migration target/marker split, all **correctness**. Kept as a pointer only; the entry is in Block A |
 | [FI-61](improvements.md) — bypass-permissions mode vanished mid-session, once | 📝 **Watch, not work.** One occurrence, no reproduction, cause unknown. Recorded so a second one is a pattern rather than a rediscovery. If it recurs: A4 now writes a **per-session** `managed-settings.json` overlay (ADR-0057 D9) where there used to be a baked constant — that is the surface deciding permission mode, so rule it in or out first |
-| [FI-85](improvements.md) — permission dialogs on ordinary Bash reads, under bypass, in this project's sessions only | 📝 **Watch, not work — recorded 2026-09-03 so a recurrence has a date to be measured against.** 🔴 **Cause NOT found, and the first diagnosis was REFUTED**: the probe carrying the exact shape that had been blamed did not prompt. Nothing was changed — no code, no config, no permission rule. ⭐ **Configuration is eliminated as the differentiator**: this session runs the **baked** `managed-settings.json` (`mountinfo` → 0 hits, so no per-session overlay) and the emitter only ever **adds** to those defaults, so every cco session carries the same two `Read()` deny rules or stricter. That measurement also answers the first question [FI-61](improvements.md) says to ask — *rule the ADR-0057 D9 overlay in or out* — for this session: **out**. Whatever differs is behavioural. ▶ **The discriminating experiment is the maintainer's and cannot be run from a session**: rebuild + restart, then work normally. ⚠ **Confounder to respect**: the session that produced the observations was unusually agent-heavy, so a quieter post-rebuild session may show nothing for that reason alone — it must also run agents composing multi-stage commands, or the result is not evidence |
+| [FI-85](improvements.md) — permission dialogs on ordinary Bash reads, under bypass | ⏹ **CLOSED 2026-09-04 — resolved, mechanism not isolable.** The separating experiment eliminated the `cco start` path; only *a `claude` binary swapped under a live session* survives, and that is [FI-88](improvements.md)'s subject inside the [cross-cutting analysis](#before-wave-2--session-execution-identity--concurrency-analysis). The measurements, the two limits on "eliminated", and the retraction it cost are in the entry |
 | [FI-83](improvements.md) — an interactive trust prompt stalls a delegated run, and the lead cannot even say so | 🔴 **Live cost, and it has a reproduction path** — unlike its sibling FI-61. Two spawned subagents were held at a *"do you trust this folder"* dialog while the lead reported them as *running*; the delegated work had not started. ⚠ **Not the gate cco already governs**: workspace trust is directory-scoped and `--dangerously-skip-permissions` does **not** cover it — measured, the session was already running with the flag. ▶ **Trigger measured the same day** and it was **not** the obvious one: a teammate is a separate `claude` process whose `cwd` is the repo (`/workspace/claude-orchestrator`) while the lead's is `/workspace` — and workspace trust is directory-scoped. ⇒ the cheapest candidate fix is now **start teammate panes in the lead's cwd**, which touches **no** security surface at all. ⚠ The blunt fix (pre-accept trust at `cco start`) is an **ADR on a security surface**: trust also gates shell-executing settings the *repo* supplies, which `:ro` mounts stop the agent from editing and do nothing to stop Claude Code from executing |
 | Name/id validation hardening · `cco config protect` · `cco project internalize` (Case-C) · `cco clean` redesign · the deferred doc splits | Post-v1 backlog, unchanged. Detail in [roadmap-history.md](roadmap-history.md) |
 
