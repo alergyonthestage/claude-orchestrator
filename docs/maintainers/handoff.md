@@ -1,4 +1,20 @@
-# Handoff — 2026-09-04 · A10.2 wave 1 is MERGED. Wave 2 is gated behind a new analysis. Two host steps are owed.
+# Handoff — 2026-09-04 · A10.2 wave 1 is MERGED. Wave 2 is gated behind a new analysis. The host steps are DONE.
+
+> ✅ **PARTIALLY SUPERSEDED, same day, by the session that consumed this document.** The two host
+> steps below are **done and measured**, so every 🔴 attached to them is stale:
+>
+> - **push** — `develop` is level with `origin/develop` at `930918c`, `0` in both directions;
+> - **rebuild** — `cco.build-ref` reads `develop@930918c`, equal to HEAD ⇒ wave 1 and the hooks fix
+>   are **active**, not inert;
+> - **the [FI-85](improvements.md) experiment** — run: three probe forms, **no dialog**, so the
+>   `cco start` path is eliminated and **FI-85 is CLOSED** (*resolved, mechanism not isolable*). Its
+>   premise was verified rather than assumed, and the gap that made it nearly unverifiable is the new
+>   **[FI-89](improvements.md)**.
+>
+> ⇒ **The precondition of the cross-cutting analysis is met**; launching it is still the human gate.
+> The [roadmap](roadmap.md) carries the current state — read it first where the two disagree. This
+> document is otherwise unchanged and will be **replaced wholesale** by the next `/handoff`, not
+> patched further.
 
 > **Ephemeral.** The previous handoff was deleted before this was written. It links **out** to the
 > roadmap, ADRs, design and analysis — nothing links back to it.
@@ -80,9 +96,9 @@ is **historical** — read it only to see *why* an alternative was rejected.
 
 The [roadmap](roadmap.md) is the single source of truth for status; this list points at it.
 
-- [ ] 🔴 **Host: push `develop`** — this session cannot (measure the count, never quote one)
-- [ ] 🔴 **Host: `./bin/cco build` from `develop`**, verify by the `cco.build-ref` label — [FI-86](improvements.md)
-- [ ] 📝 **Run the [FI-85](improvements.md) experiment** — npm 0.6.0 `cco start` + the probe; record the outcome with its date
+- [x] ✅ **Host: push `develop`** — done; `develop` level with `origin/develop` at `930918c`
+- [x] ✅ **Host: `./bin/cco build` from `develop`** — done; label reads `develop@930918c`, equal to HEAD
+- [x] ✅ **[FI-85](improvements.md) experiment** — run 2026-09-04, no dialog in 3 forms ⇒ **FI-85 CLOSED**; raised [FI-89](improvements.md)
 - [ ] 🔴 **Launch the analysis** (human gate) — execution identity + concurrency, [roadmap](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)
 - [ ] 🔴 **Rule the two wave-1 decisions** (fan-out superset · rename guard placement) — see *Context*
 - [ ] 📝 **Ship [FI-86](improvements.md) proposal 1** — `cco build` prints its ref and `REPO_ROOT`. One line, independent of the analysis
