@@ -1007,10 +1007,41 @@ never announced, never tested. And of the three lever positions originally named
 between instances" is not achievable** for a TUI without killing the session, which the requirement
 forbids.
 
-▶ **NEXT: the design.** One design, not three — *"session execution identity: the same divergence
-policy at production, launch and consumption"* — covering FI-86 p2 + FI-87 + §6.2 + FI-88. It
-**replaces** §6.2's slot inside wave 2; the other five wave-2 items are unaffected and must not be
-re-sequenced.
+🔴 **THE DESIGN IS DRAFTED; ITS APPROVAL GATE IS OPEN (2026-09-05).** Artifact:
+[`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)
+— *"session execution identity: the same divergence policy at production, launch and consumption"*,
+covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
+inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
+**Nothing is implemented**: approving the design is the gate that opens Plan.
+
+Two criteria were ruled at the design's launch gate, and both are recorded at the top of the artifact:
+
+| Criterion | Ruling |
+|---|---|
+| **C1 — GC-5** | **ABSORBED.** The design **rules GC-5** rather than depending on [FI-89](improvements.md) as an external prerequisite, and FI-89 becomes its **implementation step 1**. Reason: *"§6.2 cannot be acceptance-tested while a session cannot say which CLI started it."* ⇒ GC-5 is no longer an unruled gate; its home is an **ADR-0045 amendment** |
+| **C2 — acceptance** | **policy + a per-rule discrimination contract**: every rule names the observation a test makes *and* what must fail when the guard is neutralised (§7, 36 rows) |
+
+⭐ **The design ruled GC-5 as: the running-registry marker is the record, the per-container
+environment is the in-session read path — diagnostic-only, never a gate input, and never carrying
+`REPO_ROOT`.** The container-label option (C) is **declined**, with the one condition that would
+bring it back recorded in the artifact.
+
+⭐ **One consequence that changes what gets built, and it was not visible from the analyses**: an
+npm/brew `REPO_ROOT` has **no `.git`**, so `_cco_build_ref` returns `unknown` and GC-3's path-class
+diff is **structurally uncomputable for an end user**. Without a second identity field, GC-1(A)'s
+`die` tier could **never fire** — an unreachable guard. ⇒ the image gains a **`cco.version` LABEL**
+(never a tag — `packaging-distribution.md` §4 is untouched), and GC-1(A)'s two-tier structure turns
+out to be *mechanically necessary*, not a policy preference: two audiences, two oracles, each the one
+that discriminates for its audience.
+
+🔴 **A claim carried by BOTH analyses was measured FALSE and is corrected in the design**:
+*"`config/entrypoint.sh:334` is the only place cco execs `claude`"*. There are **two** launch sites —
+`:334` (`tmux new-session`, a **child**, not an `exec`) and `:340` (`exec gosu claude claude …`) —
+the two arms of one `if`/`else` at `:331`. The design's first draft placed CS-1 and CS-6 *"before
+`:334`"*, which lands **inside the tmux arm** and would have made both guards unreachable on the
+other path. Corrected to `:331`, with two discrimination rows (CS-1b, CS-6e) that assert **both**
+launch modes. ⭐ Same class as the wave-1 lesson: *a guard on one of two arms is an unreachable guard
+on the other* — and a test written for one mode passes either way.
 
 <details><summary>Superseded: the sub-analysis's opening statement, kept readable</summary>
 
