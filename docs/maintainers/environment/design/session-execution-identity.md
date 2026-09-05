@@ -556,12 +556,15 @@ version per root** and **not** taken as the default.
 (ADR-0036 D3: CLI > `project.yml` > `~/.cco` > preset), and it is what makes *"pin this one long
 session"* expressible for the first time — parent row 15's named gap.
 
-> **On the word "floor".** The ruling calls `~/.cco` *"the machine floor"*. Read here as *the value
-> that holds when nothing narrower is specified*. The **clamping** reading (a machine `pinned` that a
-> project cannot lift) is **considered and not taken**: it needs an ordering over the two positions,
-> and neither is unambiguously safer — `pinned` protects peers, `follow` protects the user's
-> security-fix stream, which ADR-0039 deliberately opted into. Inventing that ordering here would be
-> a decision nobody took.
+> **On the word "floor" — RULED 2026-09-05, at the design gate.** GC-4c calls `~/.cco` *"the machine
+> floor"*, and **floor means DEFAULT, not clamp**: it is the value that holds when nothing narrower is
+> specified, and a project or a session may lift it. The **clamping** reading — a machine `pinned` a
+> project cannot lift — was put to the maintainer and **not taken**, for two reasons that stand
+> recorded so it is not re-litigated: it would need an **ordering** over the two positions, and
+> neither is unambiguously safer (`pinned` protects peers, `follow` protects the security-fix stream
+> ADR-0039 deliberately opted into); and it would break the precedence shape the repo uses everywhere
+> else (ADR-0036 D3). ⇒ CS-5b's four-row precedence table is the whole contract; there is no clamp
+> row to test.
 
 **Two knobs, never conflated** (answering harness-update-orchestration.md's open question 2):
 `claude-version` answers *which version this session requests* — an **attended** act by the operator;
@@ -783,6 +786,16 @@ design's precondition impossible.
 
 Each step is small enough to implement and verify on its own. **Ordering is by dependency and by
 independent value, not by boundary.**
+
+🔴 **RULED 2026-09-05, at the design gate: the 13 steps land as TWO units, not one.**
+
+| Unit | Steps | What it is | Why it is separable |
+|---|---|---|---|
+| **U1 — the defects** | **1 · 2 · 3 · 4** | the launcher-identity record (FI-89), the build announcement (P0), and the entrypoint repair (SH-1 + SH-2) | every one of them is a **measured defect with value independent of every ruling above**. SH-1's ~30 s machine-wide ENOENT window and SH-2's livelock are **live breakages today** — the design's own words are that SH *"should not wait on any gate and must not be traded against one"*. U1 is mergeable and verifiable **without any part of the policy existing** |
+| **U2 — the policy** | **5 … 13** | the second identity field, the shared reader/classifier, §LS, §PB, §CS, and the docs/ADRs | consumes U1's record and announcement; this is what the two analyses were opened for |
+
+⇒ **U1 goes to `/plan` first and merges on its own.** U2 follows. This does not re-order the steps —
+the table below is unchanged — it declares where the seam falls.
 
 | # | Step | Touches | Why here |
 |---|---|---|---|

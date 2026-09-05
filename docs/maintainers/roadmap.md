@@ -1007,12 +1007,17 @@ never announced, never tested. And of the three lever positions originally named
 between instances" is not achievable** for a TUI without killing the session, which the requirement
 forbids.
 
-🔴 **THE DESIGN IS DRAFTED; ITS APPROVAL GATE IS OPEN (2026-09-05).** Artifact:
+⏹ **THE DESIGN IS APPROVED (2026-09-05), and the two decisions it handed back are RULED.**** Artifact:
 [`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)
 — *"session execution identity: the same divergence policy at production, launch and consumption"*,
 covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
 inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
-**Nothing is implemented**: approving the design is the gate that opens Plan.
+**Nothing is implemented.** The open gate is now the **phase transition to Plan**.
+
+| Gate | Ruling |
+|---|---|
+| **Sequencing** | 🔴 **SPLIT into two units.** **U1 — the defects** (steps 1-4): the launcher-identity record (FI-89), the build announcement (P0), and the entrypoint repair (SH-1 + SH-2). **U2 — the policy** (steps 5-13). U1 plans, merges and verifies **on its own**, because SH-1's ~30 s machine-wide ENOENT window and SH-2's livelock are live breakages and the design itself says SH must not wait on a gate nor be traded against one |
+| **`~/.cco` "machine floor"** | **DEFAULT, not clamp.** A project or a session may lift a machine `pinned`. The clamping reading was put and **not taken**: it needs an ordering over two positions of which neither is unambiguously safer (`pinned` protects peers, `follow` protects the security-fix stream ADR-0039 opted into), and it would break the precedence shape used everywhere else (ADR-0036 D3) |
 
 Two criteria were ruled at the design's launch gate, and both are recorded at the top of the artifact:
 
