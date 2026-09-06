@@ -437,9 +437,14 @@ test_clean_all_preserves_claude_install_cache() {
     local install_dir="$CCO_CACHE_HOME/claude-install"
     mkdir -p "$install_dir/bin" "$install_dir/share"
     printf 'fake-binary\n' > "$install_dir/bin/claude"
-    printf 'latest\n'      > "$install_dir/bin/.cco-claude-channel"
+    # The request-marker SET (ADR-0039 Amendment A1) — one file per request. The
+    # fixture names what the entrypoint actually writes; the retired single-valued
+    # .cco-claude-channel would still have passed here, and would have kept a dead
+    # filename alive in the suite.
+    mkdir -p "$install_dir/bin/.cco-claude-req"
+    printf 'request=latest\n' > "$install_dir/bin/.cco-claude-req/latest"
 
     run_cco clean --all
     assert_file_exists "$install_dir/bin/claude"
-    assert_file_exists "$install_dir/bin/.cco-claude-channel"
+    assert_file_exists "$install_dir/bin/.cco-claude-req/latest"
 }
