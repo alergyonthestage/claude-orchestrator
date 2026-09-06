@@ -438,7 +438,7 @@ test_entrypoint_install_lock_serialises_two_sessions() {
     _setup_install_sandbox "$tmpdir"
 
     _block_start_bg CLAUDE_CODE_VERSION=latest INSTALL_SLEEP=5
-    local pid1="$BLOCK_PID" out1="$BLOCK_OUT"
+    local pid1="$BLOCK_PID"
     # No mutex at all is a hard stop, not a degraded run: without it the timings
     # below measure nothing, and a pile of derived failures hides the one fact.
     _wait_for_lock 10 \
