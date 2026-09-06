@@ -3980,8 +3980,15 @@ absolute paths **inside pipelines** — it is what the table above supports.)*
 
 ## FI-86 — `cco build` never says which source tree it is baking
 
-**Status**: 🔴 **Open, and it has already caused one measured regression** (2026-09-03). The remedy is
-**not decided** — it is user-facing and belongs to the maintainer.
+**Status**: 🔴 **Open — but the remedy is now DECIDED and specified** (design approved 2026-09-05:
+[`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)). Proposal 1 (announce the ref and `REPO_ROOT`) is **§P0**, one line at
+`lib/cmd-build.sh:107` — ⚠ **not `:106`**, which is what the analysis said; the line was re-measured.
+Proposal 2 (the tree clause) is **§PB-3**. Both land in **unit U1**. The regression below stands as
+the motivating measurement.
+
+⭐ The design also settles *why* an announcement alone is not enough: FI-86's own named lesson,
+*predict, never gate*, is why GC-2 was ruled (A) — the announcement plus ADR-0059's gate, not a
+louder notice.
 
 ### What happened, measured
 
@@ -4061,8 +4068,15 @@ operator-facing identity.
 
 ## FI-87 — the `clone without --dev` notice is a `note`, and on `cco build` nothing gates it
 
-**Status**: 🔴 **Open, observed 2026-09-04 by the maintainer.** One **design decision** must be ruled
-before any fix: *is a mixed CLI↔image combination ever legitimate?* The answer chooses the remedy.
+**Status**: 🔴 **Open — the design decision it was waiting on is RULED, and the remedy is specified**
+(design approved 2026-09-05: [`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)). *Is a mixed CLI↔image combination ever legitimate?* →
+**GC-1 (A), two-tier by audience**; and `cco build` grows the gate → **GC-2 (A)**, scoped by the
+**property** *"this invocation writes tag T, and T is not the tag this CLI's environment owns"*, never
+by a verb list. The remedy is the design's **§PB** (production) and **§LS** (launch), in unit U2 —
+except §P0, which is in U1.
+
+⭐ FI-87's own framing — *"one subject, which binary writes which image, with a gap at each end"* — is
+what made the design **one** design rather than three.
 
 ### Observed
 
@@ -4128,9 +4142,16 @@ amendment, not an implementation detail.
 
 ## FI-88 — the Claude Code install is a shared, mutable, pruned mount, and a session's harness identity is neither recorded nor stable
 
-**Status**: 🔴 **Open, measured 2026-09-04.** Surfaced by [FI-85](#fi-85--permission-dialogs-on-ordinary-bash-reads-under-bypasspermissions), whose
+**Status**: 🔴 **Open — fully specified** (design approved 2026-09-05:
+[`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)). Surfaced by [FI-85](#fi-85--permission-dialogs-on-ordinary-bash-reads-under-bypasspermissions), whose
 investigation cost two sessions largely because **no artefact records which Claude Code a session
-actually ran**.
+actually ran**. The remedy is the design's **§CS** (record · report · announce · the lever · the
+hard-link hold) plus **§SH** (the two shared-install defects), split across units U1 (§SH) and U2 (§CS).
+
+🔴 **Property 2 of the *Measured* block below is RETRACTED** — see the dated correction there. ⭐ And a
+second oracle is disqualified by the design: **`claude --version` does not report what a session is
+running** — it execs the symlink, so it reports what is *installed*. A guard built on it would be
+unreachable by construction.
 
 ### Measured
 
@@ -4208,8 +4229,17 @@ implemented on this note.
 
 ## FI-89 — a session never records which cco launched it, and the launcher can differ from the image
 
-**Status**: 🔴 **Open, measured 2026-09-04.** Surfaced by
-[FI-85](#fi-85--permission-dialogs-on-ordinary-bash-reads-under-bypasspermissions)'s separating
+**Status**: 🔴 **Open — RULED and absorbed** (design approved 2026-09-05:
+[`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)). GC-5 was **not** left to this entry: the design **rules it** (criterion C1), because
+*"§6.2 cannot be acceptance-tested while a session cannot say which CLI started it"*. FI-89 is
+therefore **implementation steps 1-2 of unit U1**, the first thing built. The ruling: the
+**running-registry marker** is the record (`version`/`provenance`/`repo_root`, repairing the
+measured-dead `version=${CCO_VERSION:-}` at `lib/utils.sh:318`); the **per-container environment**
+is the in-session read path, **diagnostic-only, never a gate input, never carrying `REPO_ROOT`**; the
+**container label is declined**, with the one condition that would bring it back recorded. Home: an
+**ADR-0045 amendment**.
+
+Surfaced by [FI-85](#fi-85--permission-dialogs-on-ordinary-bash-reads-under-bypasspermissions)'s separating
 experiment, whose entire premise — *"this session was started by the 0.6.0 CLI"* — was one no artefact
 recorded. It turned out to be checkable only **by accident**.
 

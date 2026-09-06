@@ -970,7 +970,7 @@ unit's status breaks on the edit that changes it, demonstrated twice in one sess
 | **GC-2** — does `cco build` grow a decision point? | **(A) extend ADR-0059's gate to `cco build`**, scoped by the **property** *"this invocation writes tag T, and T is not the tag this CLI's environment owns"* — never by a verb list |
 | **GC-3** — what counts as a divergence worth reporting? | **(B) path-class diff** — `git diff --name-only <build-ref>..HEAD` classified by path, with an explicit **`unknown`** (never silence) when the build-ref commit is unreachable or the label is absent |
 | **GC-4** — harness: awareness vs stability | 🔴 **SPLIT.** Awareness **taken**; orchestration **expanded**, see below |
-| **GC-5** — where launcher identity is recorded | not ruled here — **[FI-89](improvements.md)'s**, rulable in parallel |
+| **GC-5** — where launcher identity is recorded | ⏹ **RULED 2026-09-05, inside the design** (criterion C1), not left to [FI-89](improvements.md): the **running-registry marker** is the record; the **per-container environment** is the in-session read path, **diagnostic-only, never a gate input, never carrying `REPO_ROOT`**; the **container label is declined**. Home: an **ADR-0045 amendment** |
 
 ⏹ **THE SUB-ANALYSIS IS DONE AND RULED TOO (2026-09-04).** Artifact:
 [`environment/analysis/harness-update-orchestration.md`](environment/analysis/harness-update-orchestration.md),
@@ -1007,12 +1007,20 @@ never announced, never tested. And of the three lever positions originally named
 between instances" is not achievable** for a TUI without killing the session, which the requirement
 forbids.
 
-⏹ **THE DESIGN IS APPROVED (2026-09-05), and the two decisions it handed back are RULED.**** Artifact:
+⏹ **THE DESIGN IS APPROVED (2026-09-05) AND MERGED (2026-09-06, `3eeb409`); the two decisions it
+handed back are RULED.** Artifact:
 [`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md)
 — *"session execution identity: the same divergence policy at production, launch and consumption"*,
 covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
 inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
-**Nothing is implemented.** The open gate is now the **phase transition to Plan**.
+**Nothing is implemented.** The open gate is now the **phase transition to Plan, on U1**.
+
+⚠ **This entry is NOT `done`, and its branch is gone.** The analysis and design halves are discharged,
+but U1 and U2 are unimplemented, so the `roadmap-history` trigger (*branch merged **and** entry done*)
+correctly did not fire — and after the branch deletion it can never fire again. Consolidating this
+entry is therefore a **decision, not a trigger**, exactly as A1's entry already is. ⭐ **Second
+instance of the same pattern**: the trigger couples a documentation decision to the lifetime of a git
+ref, and the ref is always deleted first.
 
 | Gate | Ruling |
 |---|---|
