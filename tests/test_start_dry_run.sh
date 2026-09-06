@@ -1845,3 +1845,85 @@ test_dry_run_claude_version_env_present_with_knob() {
     run_cco start "test-proj" --dry-run --dump
     assert_file_contains "$DRY_RUN_DIR/.cco/docker-compose.yml" "CLAUDE_CODE_VERSION=stable"
 }
+
+# ── ID-2: launcher identity in the container environment ─────────────
+#
+# Design: environment/design/session-execution-identity.md §ID-2, contract row ID-2.
+# The per-container environment is the in-session READ PATH for launcher identity —
+# which cco started this session and how it was installed. It is the channel because
+# it survives `mount_socket: false`, which a container label does not.
+#
+# Two halves, and the second is the load-bearing one:
+#   positive — CCO_LAUNCHER_VERSION / _PROVENANCE carry the single producer's answers;
+#   negative — NO environment line carries $REPO_ROOT's value. A host path in the
+#              container environment is ADR-0059 D6's concern, and the host path's
+#              home is the running-registry marker instead, behind the ADR-0047
+#              boundary (test_running_registry.sh asserts the other end of the pair).
+#
+# ⚠ The negative is written as a negative ON THE ENVIRONMENT BLOCK. Rewriting it
+# positively ("the block is exactly these lines") would measure nothing: a new
+# emission would simply be a line the list did not mention. The block is isolated
+# from the rest of the compose on purpose — `volumes:` legitimately carries host
+# paths, the environment must not.
+_dryrun_env_lines() {
+    awk '
+      /^[[:space:]]*environment:[[:space:]]*$/ { inblk = 1; next }
+      inblk && /^[[:space:]]*-[[:space:]]/     { print; next }
+      inblk                                    { inblk = 0 }
+    ' "$1"
+}
+
+test_dry_run_launcher_identity_env_emitted() {
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    setup_global_from_defaults "$tmpdir"
+    create_project "$tmpdir" "test-proj" "$(minimal_project_yml test-proj)"
+    run_cco start "test-proj" --dry-run --dump
+    local compose="$DRY_RUN_DIR/.cco/docker-compose.yml"
+    assert_file_exists "$compose" || return 1
+
+    # Expected values come from the SAME single producer the emitter calls — never a
+    # literal — so this pins the wiring, not today's version number.
+    local want_ver want_prov
+    want_ver=$( source "$REPO_ROOT/lib/colors.sh"; source "$REPO_ROOT/lib/utils.sh"
+                _cco_version )
+    want_prov=$( source "$REPO_ROOT/lib/colors.sh"; source "$REPO_ROOT/lib/utils.sh"
+                 source "$REPO_ROOT/lib/paths.sh"; _cco_install_provenance )
+    # Without this the two greps below would be satisfied by a bare `…VERSION=`.
+    [[ -n "$want_ver" ]] \
+        || fail "fixture broken: _cco_version() reports nothing, so the version assertion would pass on an empty emission" || return 1
+
+    local env_lines; env_lines=$(_dryrun_env_lines "$compose")
+    [[ -n "$env_lines" ]] \
+        || fail "fixture broken: no environment: block found in $compose" || return 1
+
+    grep -qFe "CCO_LAUNCHER_VERSION=$want_ver" <<< "$env_lines" \
+        || fail "ID-2: the compose environment must carry CCO_LAUNCHER_VERSION=$want_ver, got:"$'\n'"$env_lines" || return 1
+    grep -qFe "CCO_LAUNCHER_PROVENANCE=$want_prov" <<< "$env_lines" \
+        || fail "ID-2: the compose environment must carry CCO_LAUNCHER_PROVENANCE=$want_prov, got:"$'\n'"$env_lines" || return 1
+    return 0
+}
+
+test_dry_run_launcher_identity_never_emits_repo_root() {
+    # 🔴 The load-bearing half of ID-2. REPO_ROOT is a HOST path; the container
+    # environment must never carry one (ADR-0059 D6). Its home is the running-registry
+    # marker, behind the ADR-0047 privilege boundary.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    setup_global_from_defaults "$tmpdir"
+    create_project "$tmpdir" "test-proj" "$(minimal_project_yml test-proj)"
+    run_cco start "test-proj" --dry-run --dump
+    local compose="$DRY_RUN_DIR/.cco/docker-compose.yml"
+    assert_file_exists "$compose" || return 1
+
+    local env_lines leak
+    env_lines=$(_dryrun_env_lines "$compose")
+    [[ -n "$env_lines" ]] \
+        || fail "fixture broken: no environment: block found in $compose" || return 1
+    # Asked of the VALUE, not of a variable name: an emission under any name at all
+    # (CCO_LAUNCHER_REPO_ROOT, CCO_HOST_ROOT, a bare re-use) is the same leak.
+    leak=$(grep -nFe "$REPO_ROOT" <<< "$env_lines" || true)
+    [[ -z "$leak" ]] \
+        || fail "ID-2: an environment line carries REPO_ROOT's value ($REPO_ROOT) — a host path in the container environment is ADR-0059 D6's concern:"$'\n'"$leak" || return 1
+    return 0
+}

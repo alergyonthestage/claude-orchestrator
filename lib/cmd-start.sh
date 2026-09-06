@@ -2014,6 +2014,28 @@ YAML
         [[ -n "$session_context_b64" ]]  && echo "      - CCO_SESSION_CONTEXT=${session_context_b64}"
         [[ -n "$subagent_context_b64" ]] && echo "      - CCO_SUBAGENT_CONTEXT=${subagent_context_b64}"
 
+        # ID-2 (design: environment/design/session-execution-identity.md §ID-2) — the
+        # in-session read path for launcher identity: which cco started this session,
+        # and how it was installed. The CLI that launches a session and the cco baked
+        # into the image it runs are separate artefacts that diverge constantly, and
+        # until now nothing inside a session could tell them apart.
+        #
+        # 🔴 ID-3: this channel is DIAGNOSTIC-ONLY. No gate may read it. An in-session
+        # agent can `export CCO_LAUNCHER_VERSION=anything`, and ADR-0047's threat model
+        # already treats the container environment as agent-mutable. Every enforcement
+        # decision runs host-side, before this container exists. A lint in
+        # tests/test_invariants.sh holds this, because it is behaviourally undetectable.
+        #
+        # 🔴 REPO_ROOT is NOT emitted, and must never be: a host path in the container
+        # environment is exactly ADR-0059 D6's concern. It lives in the running-registry
+        # marker instead, behind the ADR-0047 boundary (§ID-1).
+        #
+        # Emitted unconditionally, empty value included: an absent variable and an empty
+        # one are different observations, and the reader must be able to tell "this cco
+        # could not name itself" from "this session predates the record".
+        echo "      - CCO_LAUNCHER_VERSION=$(_cco_version)"
+        echo "      - CCO_LAUNCHER_PROVENANCE=$(_cco_install_provenance)"
+
         # Claude Code channel/version (native install — ADR-0039). Forward the
         # `~/.cco/claude-version` config-knob preference WHEN SET. When the knob is
         # absent we deliberately do NOT emit this, so the container falls back to

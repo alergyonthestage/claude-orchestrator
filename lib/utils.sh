@@ -5,7 +5,8 @@
 #           check_image(), check_global(), _check_reserved_project_name(),
 #           _sed_i(), _sed_i_or_append(), _substitute(), _cco_have_tty(),
 #           _cco_warn_gate() (the start-time pause's PROMPT — ADR-0059 + A2; its
-#           renderer and buffer live in colors.sh)
+#           renderer and buffer live in colors.sh), _cco_version() (the single
+#           producer of the CLI's own version — §ID-1)
 # Dependencies: colors.sh
 # Globals: IMAGE_NAME
 
@@ -29,6 +30,28 @@ _strip_surrounding_quotes() {
         \"*\"|\'*\') s="${s:1:${#s}-2}" ;;
     esac
     printf '%s' "$s"
+}
+
+# The SINGLE producer of "which cco is this" (design: environment/design/
+# session-execution-identity.md §ID-1). Source of truth = package.json `version` at
+# the package root (ADR-0037 D7) — no hardcoded string to drift.
+#
+# Prints the BARE version, or NOTHING when it cannot be read (no jq, no
+# package.json). Rendering an unknowable version is deliberately left to the
+# caller, because the three callers legitimately say it differently: `cco --version`
+# names the root it looked under, `cco whoami` prints the literal `unknown`, and the
+# running-registry marker writes an empty field. An invented or defaulted value
+# would be read as an answer by all three.
+#
+# Why one implementation: `cco --version`, `cco whoami`'s host block and the session
+# marker each grew their own copy of this jq call, which is how they came to answer
+# the same question three different ways.
+# Usage: _cco_version   (reads $REPO_ROOT)
+_cco_version() {
+    local pkg="${REPO_ROOT:-}/package.json"
+    [[ -f "$pkg" ]] || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    jq -r '.version // empty' "$pkg" 2>/dev/null || true
 }
 
 # Check if a path exists as either a file or a directory.
@@ -307,15 +330,33 @@ _cco_running_dir() {
 _cco_internal_builtins() { printf 'config-editor\ntutorial\n'; }
 
 # Host-only. Create/refresh the marker for a running session (label = cco.project).
-# Body is informational only — reconciliation keys off the FILENAME vs docker ps, so
-# a container id (unknown before the blocking `run`) is never needed.
+# Reconciliation keys off the FILENAME vs docker ps, so a container id (unknown before
+# the blocking `run`) is still never needed here.
+#
+# ID-1 (design: environment/design/session-execution-identity.md §ID-1, ADR-0045
+# amendment): the body is the RECORD OF LAUNCHER IDENTITY — which cco started this
+# session, installed how, from where. It answers a question nothing else could: the
+# CLI that launches a session and the cco baked into the image it runs are separate
+# artefacts and diverge constantly.
+#
+# `version=` used to be written from ${CCO_VERSION:-}, a variable assigned NOWHERE in
+# the repository, so the field had always been empty — the slot existed and never held
+# anything. It is now sourced from the single producer.
+#
+# `repo_root=` is a HOST path and stays here deliberately: this file lives behind the
+# ADR-0047 privilege boundary, readable in-session only through the elevated
+# `cco __store`. It is the one thing the container environment must NEVER carry
+# (ADR-0059 D6) — see §ID-2.
 _cco_running_mark() {
     local label="$1" dir
     [[ -z "$label" ]] && return 0
     dir=$(_cco_running_dir)
     mkdir -p "$dir" 2>/dev/null || return 0
-    printf 'started_at=%s\nversion=%s\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "${CCO_VERSION:-}" \
+    printf 'started_at=%s\nversion=%s\nprovenance=%s\nrepo_root=%s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" \
+        "$(_cco_version)" \
+        "$(_cco_install_provenance)" \
+        "${REPO_ROOT:-}" \
         > "$dir/$label" 2>/dev/null || true
 }
 

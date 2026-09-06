@@ -61,14 +61,12 @@ EOF
         # sandbox block because identity comes first and the sandbox is a modifier
         # on it — mirroring the in-container branch, which opens with Session.
         #
-        # Same source of truth as `cco --version` (_cco_print_version in bin/cco):
-        # package.json's `version` at the package root (ADR-0037 D7). When it cannot
-        # be read (no jq, no package.json) the field is the literal `unknown` — an
-        # empty or invented version would be read as an answer.
-        local _pkg="${REPO_ROOT:-}/package.json" _ver=""
-        if [[ -f "$_pkg" ]] && command -v jq >/dev/null 2>&1; then
-            _ver=$(jq -r '.version // empty' "$_pkg" 2>/dev/null) || _ver=""
-        fi
+        # Same source of truth as `cco --version` and the running-registry marker,
+        # because all three now call the ONE producer, _cco_version() in lib/utils.sh
+        # (§ID-1). When it cannot be read (no jq, no package.json) it prints nothing
+        # and this surface renders the literal `unknown` — an empty or invented
+        # version would be read as an answer.
+        local _ver; _ver=$(_cco_version)
         echo ""
         printf '%bcco CLI%b\n' "$BOLD" "$NC"
         printf '  version:      %s\n' "${_ver:-unknown}"
@@ -126,6 +124,24 @@ EOF
     local _build="unknown"
     [[ -r /opt/cco/BUILD ]] && read -r _build < /opt/cco/BUILD
     printf '  image built from: %s\n' "${_build:-unknown}"
+    # ID-2 (design: environment/design/session-execution-identity.md §ID-2): which cco
+    # LAUNCHED this session, and how that cco was installed. Distinct from the line
+    # above it: `image built from` is the cco baked into the container, `launched by`
+    # is the CLI on the host that started it. They are separate artefacts and they
+    # diverge constantly — that divergence is the whole subject of the design.
+    #
+    # 🔴 DIAGNOSTIC ONLY (ID-3). The container environment is agent-mutable, so nothing
+    # may gate on this; every enforcement decision runs host-side before the container
+    # exists. Reported here, never enforced here.
+    #
+    # Absent on a session started by a cco that predates the record: say `unknown`,
+    # never fabricate — the same rule the line above follows. REPO_ROOT is deliberately
+    # not among these values (ADR-0059 D6); it lives in the host-side marker.
+    local _lv="${CCO_LAUNCHER_VERSION:-}" _lp="${CCO_LAUNCHER_PROVENANCE:-}"
+    local _launched="unknown"
+    [[ -n "$_lv" ]] && _launched="cco $_lv"
+    [[ -n "$_lp" ]] && _launched="$_launched ($_lp)"
+    printf '  launched by:      %s\n' "$_launched"
     echo ""
 
     # ── Access (R2) ──────────────────────────────────────────────────────
