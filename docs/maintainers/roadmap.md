@@ -1177,27 +1177,30 @@ tree it bakes — and none of them consumes any part of the policy U2 specifies.
 
 | id | entry | depends on |
 |---|---|---|
+| **U1.7** | **Step 4a — SH-1.** The `mkdir` mutex at `~/.local/bin/.cco-install.lock`, **the re-check of the install condition inside it**, stale-lock reclaim, and the rename-aside replacing `rm -rf` (`config/entrypoint.sh:293-320`) — M10, M11 | — |
+| **U1.8** | **Step 4b — SH-2.** `.cco-claude-channel` (`config/entrypoint.sh:265`) becomes the set `bin/.cco-claude-req/<sanitised-request>`; install iff the launcher is **absent** or **no marker exists for this request** | U1.7 (one block, one readable diff) |
+| **U1.6** | **Step 3 — P0 / M0.** `Building '<image>' from <build-ref> (<REPO_ROOT>)` at `lib/cmd-build.sh:107`, before the `docker build` at `:163` | — |
 | **U1.1** | **Step 1a — the single producer.** `_cco_version()` in `lib/utils.sh` (sourced at `bin/cco:69`, before every caller); `_cco_print_version` (`bin/cco:463-471`) and `whoami`'s inline `jq` (`lib/cmd-whoami.sh:68-71`) become callers. Pure refactor, no behaviour change | — |
 | **U1.2** | **Step 1b — ID-1, the record.** `_cco_running_mark` (`lib/utils.sh:312-321`) writes `version=` / `provenance=` / `repo_root=`, repairing the measured-dead `version=${CCO_VERSION:-}` at `:318` | U1.1 |
 | **U1.3** | **Step 2a — ID-2, the read path.** `CCO_LAUNCHER_VERSION` / `CCO_LAUNCHER_PROVENANCE` from the compose emitter (`lib/cmd-start.sh:2019-2036`); **`REPO_ROOT` is never emitted** | U1.1 |
 | **U1.4** | **Step 2b — `launched by:`** in the in-session `whoami` Session block (`lib/cmd-whoami.sh:108-128`) | U1.3 |
 | **U1.5** | **Step 2c — ID-3's two lints** in `tests/test_invariants.sh`: no compose environment line carries `$REPO_ROOT`'s value; no file on the `cco start` / `cco build` gate call path reads `CCO_LAUNCHER_*` | U1.3 |
-| **U1.6** | **Step 3 — P0 / M0.** `Building '<image>' from <build-ref> (<REPO_ROOT>)` at `lib/cmd-build.sh:107`, before the `docker build` at `:163` | — |
-| **U1.7** | **Step 4a — SH-1.** The `mkdir` mutex at `~/.local/bin/.cco-install.lock`, **the re-check of the install condition inside it**, stale-lock reclaim, and the rename-aside replacing `rm -rf` (`config/entrypoint.sh:293-320`) — M10, M11 | — |
-| **U1.8** | **Step 4b — SH-2.** `.cco-claude-channel` (`config/entrypoint.sh:265`) becomes the set `bin/.cco-claude-req/<sanitised-request>`; install iff the launcher is **absent** or **no marker exists for this request** | U1.7 · U1-D1 |
-| **U1.9** | **ADR-0045 Amendment** — GC-5's home: the marker is the record; the per-container environment is the read path, **diagnostic-only**; the container label is declined | U1.2 · U1.3 |
 | **U1.10** | **ADR-0039 Amendment A1** — D4's marker is single-valued and shared, and the `rm -rf` of the shared launcher is a machine-wide outage window: both defects **of the ADR as written** | U1.7 · U1.8 |
+| **U1.9** | **ADR-0045 Amendment** — GC-5's home: the marker is the record; the per-container environment is the read path, **diagnostic-only**; the container label is declined | U1.2 · U1.3 |
 | **U1.11** | **Living docs** — `docs/users/reference/cli.md` §3.5c (`launched by:`) and the `cco build` output | U1.4 · U1.6 |
 | **U1.12** | 📝 **SH-1b — the host verification** (harness-update-orchestration.md HV-5's shape): terminal 1 re-pins while terminal 2 starts; terminal 2 must **start**, and at no sampled instant is `bin/claude` absent to it | U1.7 · a host `cco build` |
 
-⭐ **U1.6, U1.7 and U1.8 depend on nothing in U1.1-U1.5** — different files, no shared symbol. The
-order above is the design's and is not re-sequenced, but the SH pair can land first if closing the
-live breakage sooner is worth more than the record; that is a **priority call, not a dependency**.
+⭐ **Rows are in the ruled implementation order; the ids keep the design's step numbering.** An id
+names a piece of work, never a position — the two must not be fused, or reordering silently rewrites
+what the design's §7 rows point at.
 
-| id | open decision | options |
-|---|---|---|
-| **U1-D1** | **SH-2's first contact on an existing machine.** Every one carries `.cco-claude-channel` and no `.cco-claude-req/` set, so the first start after the upgrade reinstalls **once**. ⚠ **No migration lane covers it**: the file lives in the host CACHE install dir, outside all four migration scopes (`global`/`project`/`pack`/`template`) | **(a)** accept — one reinstall per machine, self-healing, paid once · **(b)** back-fill — when the launcher is present, seed `.cco-claude-req/<legacy>` from the old file, then delete it · **(c)** treat a legacy marker equal to the request as satisfied, then write the new form |
-| **U1-D2** | **The install budget.** M10 says *"waiting (up to `<n>`s)"* and the design fixes neither `n` nor the age at which a stale lock is reclaimed. Too short reopens the window SH-1 exists to close; too long hangs a start behind a dead peer | **(a)** 180 s wait / 300 s stale — a native install over a slow link · **(b)** 60 s / 120 s · **(c)** (a) as the default, overridable by an env var |
+**Three decisions ruled 2026-09-06, at the plan gate** — none re-opens the design:
+
+| id | ruling |
+|---|---|
+| **U1-D1** — SH-2's first contact | **(a) ACCEPT the one reinstall.** Every existing machine carries `.cco-claude-channel` and no `.cco-claude-req/` set, so the first start after the upgrade reinstalls once, per machine, and then self-heals. ⚠ **No migration lane covers it** — the file lives in the host CACHE install dir, outside all four migration scopes (`global`/`project`/`pack`/`template`) — so the alternatives were **legacy-handling code inside a baked file**, which is the thing hardest to remove later. With U1.7's rename-aside in place the reinstall is safe, and the design's §10 already accepts a first-contact cost of the same shape |
+| **U1-D2** — the install budget | **(a) 180 s wait / 300 s stale.** Sized for a native install over a slow link. Two constants, **no new user surface**: the env-override option was declined as YAGNI for a problem nobody has had. ⚠ 60 s was declined because a waiting peer that gives up while the install is still running reopens exactly the window SH-1 exists to close |
+| **Order inside U1** | **SH FIRST** — `U1.7 · U1.8` → `U1.6` → `U1.1 … U1.5`. The SH pair is the only part that costs something **today**; U1.1-U1.5 hurt nobody until U2 consumes them. ⚠ This does **not** re-sequence the design: §10's table is unchanged, and the design's own criterion is *"by dependency and by independent value"*. The *"FI-89 first"* rationale in §10 is about §6.2's acceptance test, which is **U2** |
 
 **Constraints** — measured on this tree, 2026-09-06:
 
@@ -1219,8 +1222,9 @@ live breakage sooner is worth more than the record; that is a **priority call, n
   `config/entrypoint.sh` runs the image's own bash. Verify with the `bash:3.2` image over the Docker
   socket, **one file per `bash -n`**.
 - **No `changelog.yml` entry and no migration for U1** — it adds no flag and no config field, and the
-  marker's fields are internal and rewritten at every start (design §10's classification). **U1-D1 is
-  the one answer that could change this.**
+  marker's fields are internal and rewritten at every start (design §10's classification). ✅ **U1-D1's
+  ruling holds this**: accepting the one reinstall is what keeps SH-2 free of legacy-handling code, so
+  nothing in U1 has a schema to migrate.
 - **Three of the five ADRs in [design §11](environment/design/session-execution-identity.md) are
   U2's** — ADR-0060 A7, ADR-0059 A3, and the new `0061-harness-update-orchestration.md`. U1 owes
   **only** U1.9 and U1.10.
