@@ -257,3 +257,90 @@ test_dockerfile_labels_the_build_ref_after_its_arg() {
         || fail "ARG ($arg_ln) and LABEL ($label_ln) must both be in the final stage (last FROM at $from_ln) — an ARG does not cross stages" || return 1
     return 0
 }
+
+# ── P0 / M0: the build announces its SOURCE, not just its target ────────────────
+#
+# Design: environment/design/session-execution-identity.md §P0, message table row M0,
+# contract row P0. Verbatim: `Building '<image>' from <build-ref> (<REPO_ROOT>)`.
+#
+# What it is for: `cco build` used to name only the image it was about to overwrite,
+# so a build run by an npm-installed cco while the maintainer stood in a clone looked
+# IDENTICAL to a build of that clone — the incident behind FI-86. The build ref and
+# REPO_ROOT together are what discriminate, and the announcement has to arrive BEFORE
+# the `docker build` or it answers a question the user can no longer act on.
+#
+# No image is built: the mock docker below shadows the real one on PATH (the idiom the
+# rest of this file already uses) and additionally announces itself on stderr, so the
+# ORDERING of the message against the build call is observable in one captured stream.
+_mock_docker_announcing_build() {
+    local dir="$1"
+    mkdir -p "$dir"
+    cat > "$dir/docker" <<'MOCK'
+#!/usr/bin/env bash
+[[ -n "${DOCKER_CALL_LOG:-}" ]] && echo "$*" >> "${DOCKER_CALL_LOG}"
+case "$1" in
+    info)  exit 0 ;;
+    build) echo "MOCK_DOCKER_BUILD_INVOKED" >&2 ;;
+    ps)    ;;
+    stop)  ;;
+    image) exit 0 ;;
+    *)     exit 0 ;;
+esac
+MOCK
+    chmod +x "$dir/docker"
+}
+
+test_build_announces_image_ref_and_repo_root_before_building() {
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    local mock_bin="$tmpdir/mockbin"
+    setup_mocks "$mock_bin"
+    _mock_docker_announcing_build "$mock_bin"
+    export DOCKER_CALL_LOG="$tmpdir/docker.log"; : > "$DOCKER_CALL_LOG"
+    # A distinctive tag, so "the message names the image" cannot be satisfied by the
+    # default name appearing somewhere else in the chronicle.
+    export CCO_IMAGE_NAME="cco-p0-probe:test"
+
+    # The ref comes from the SAME producer the message calls — never a literal. It may
+    # legitimately resolve to `unknown` (no git, no repo); the assertion holds either
+    # way, because what it measures is that the message CARRIES the producer's answer.
+    local want_ref
+    want_ref=$( source "$REPO_ROOT/lib/colors.sh"; source "$REPO_ROOT/lib/utils.sh"
+                source "$REPO_ROOT/lib/cmd-build.sh"; _cco_build_ref )
+    [[ -n "$want_ref" ]] \
+        || fail "fixture broken: _cco_build_ref() produced nothing to assert on" || return 1
+
+    local rc=0
+    bash "$REPO_ROOT/bin/cco" build >"$tmpdir/out" 2>"$tmpdir/err" || rc=$?
+    [[ $rc -eq 0 ]] || fail "P0: the announcement must not change the build's outcome, got rc=$rc:"$'\n'"$(cat "$tmpdir/err")" || return 1
+
+    local err; err=$(cat "$tmpdir/err")
+    # M0 is level `info` → stderr. Locate it once; the three component assertions are
+    # then made against THAT line, so they also prove the three facts arrive together.
+    local hit m0_ln m0_line
+    hit=$(grep -n -- "Building " <<< "$err" | head -1)
+    [[ -n "$hit" ]] \
+        || fail "P0: no build announcement on stderr at all:"$'\n'"${err:-<empty>}" || return 1
+    m0_ln=${hit%%:*}; m0_line=${hit#*:}
+
+    [[ "$m0_line" == *"'cco-p0-probe:test'"* ]] \
+        || fail "P0/M0 must name the IMAGE it is about to write, got: $m0_line" || return 1
+    [[ "$m0_line" == *"from $want_ref"* ]] \
+        || fail "P0/M0 must name the BUILD REF it bakes ($want_ref) — without it an npm cco building from elsewhere is indistinguishable from a build of the tree you are standing in (FI-86), got: $m0_line" || return 1
+    [[ "$m0_line" == *"($REPO_ROOT)"* ]] \
+        || fail "P0/M0 must name REPO_ROOT ($REPO_ROOT) — the tree the image is actually built FROM, got: $m0_line" || return 1
+
+    # …and it must arrive BEFORE the build, not alongside its output.
+    local dhit db_ln
+    dhit=$(grep -n -- "MOCK_DOCKER_BUILD_INVOKED" <<< "$err" | head -1)
+    [[ -n "$dhit" ]] \
+        || fail "fixture broken: the mock docker was never asked to build, so ordering measures nothing" || return 1
+    db_ln=${dhit%%:*}
+    [[ $m0_ln -lt $db_ln ]] \
+        || fail "P0: the announcement must precede the 'docker build' (line $m0_ln vs $db_ln) — after it, the user learns which tree was baked only once it already was" || return 1
+
+    # Level, not just presence: `info` is stderr, so stdout stays machine-readable.
+    grep -qFe "Building " "$tmpdir/out" \
+        && { fail "P0/M0 is level info (ADR-0059) → stderr; stdout must stay clean, got: $(cat "$tmpdir/out")"; return 1; }
+    return 0
+}
