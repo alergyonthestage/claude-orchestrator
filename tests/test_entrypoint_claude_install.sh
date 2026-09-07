@@ -44,6 +44,12 @@
 # scopes). Every assertion on that filename is therefore rewritten here, not
 # double-branched: on first contact a machine reinstalls once and self-heals.
 #
+# 📝 NOT MEASURED HERE: the reclaim's "once only" guard. A SECOND expiry needs a
+# live peer that re-takes the lock in the window between our `rm -rf` and our
+# `mkdir` — microseconds wide, and not forceable from a test without a seam
+# inside the loop. What IS measured is both exits of the first expiry: reclaim
+# and hold, and the degraded fall-through when the reclaim cannot take it.
+#
 # 📝 SH-1b — the host verification — is NOT in this file and cannot be: it needs
 # two real terminals racing a re-pin and sampling `bin/claude` for an ENOENT
 # window that only a real bind mount has. It is roadmap entry **U1.12**, still
