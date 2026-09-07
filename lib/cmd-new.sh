@@ -130,6 +130,21 @@ services:
       - CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
 YAML
 
+        # ID-2 (design: environment/design/session-execution-identity.md §ID-2), the
+        # twin-verb half. `cco new` builds its OWN compose, so wiring the launcher
+        # identity into cmd-start alone would leave a temporary session unable to say
+        # which cco started it — `cco whoami` would report `launched by: unknown` here
+        # while a `cco start` session named the version. That is §7's LS-7 shape
+        # ("the twin verb keeps the defect") on the ID-2 row, and there is no
+        # `cco new --dry-run`, so no behavioural test can reach this emitter: the
+        # guard that covers it is INV-LI in tests/test_invariants.sh.
+        #
+        # 🔴 REPO_ROOT is not emitted here either, for the same reason as in
+        # cmd-start: a host path in the container environment is ADR-0059 D6's
+        # concern. 🔴 And this channel stays DIAGNOSTIC-ONLY (ID-3) — no gate reads it.
+        echo "      - CCO_LAUNCHER_VERSION=$(_cco_version)"
+        echo "      - CCO_LAUNCHER_PROVENANCE=$(_cco_install_provenance)"
+
         # Forward debug mode to container
         if [[ "${CCO_DEBUG:-}" == "1" ]]; then
             echo "      - CCO_DEBUG=1"
