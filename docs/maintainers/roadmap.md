@@ -158,12 +158,15 @@ narrative, the lessons, and the per-stage records live in
   `--no-ff` merges in that order: `6208228` (the five A5/A8 units) and `90c1391` (ADR-0038 + design).
   Both feature branches were deleted locally with `-d` — it did not refuse, and `git log develop..<b>`
   was **0 for both** before the deletion.
-  🔴 **`develop` is AHEAD of `origin/develop` — a push is owed to the host** (measured 2026-09-07,
-  right after U1's merge; `0` behind). ⚠ **The count is deliberately not written** — measure it.
-  ⭐ Its predecessor gate closed **without anyone in-session doing it**: the host pushed mid-session
-  on 2026-09-04 while a handoff still carried the gate as open. **Re-measure; never inherit a gate.**
-  *(Superseded: `develop` was LEVEL with `origin/develop` — measured 2026-09-04 at `930918c`, `0` in
-  both directions.)* The push carried A10.2 wave 1 (`471ab4c`), the hooks worktree-probe fix (`d0de776`) and
+  ✅ **The push gate was CLOSED by the host on 2026-09-07**: `develop` measured **LEVEL** with
+  `origin/develop` — `0` in both directions at `172a2a5`, before this session wrote anything.
+  ⚠ **This claim expires on the next commit**: `develop` is ahead again the moment one lands, exactly
+  as a written count is invalidated by the commit that states it. ⭐ **A gate on refs has no state —
+  re-measure it, never inherit it** (`git rev-list --left-right --count develop...origin/develop`).
+  Twice now this gate closed **without anyone in-session doing it**, the host pushing mid-session
+  while a handoff still carried it open.
+  *(Superseded: 🔴 AHEAD, a push owed — measured 2026-09-07 right after U1's merge. Superseded before
+  that: LEVEL — measured 2026-09-04 at `930918c`.)* The push carried A10.2 wave 1 (`471ab4c`), the hooks worktree-probe fix (`d0de776`) and
   the session's documentation. It was a **host step**, detected rather than assumed: SSH remote
   (`git@github.com:…`), **no** credential helper, **no** `GITHUB_TOKEN`, `gh` not authenticated
   (`rules/git-practices.md`). ⚠ **No count is written here on purpose** — measure it with
@@ -1021,7 +1024,7 @@ handed back are RULED.** Artifact:
 — *"session execution identity: the same divergence policy at production, launch and consumption"*,
 covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
 inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
-⏹ **U1 IS BUILT AND TESTED (2026-09-07), on a branch, NOT merged** — planned on 2026-09-06 and
+⏹ **U1 IS MERGED into `develop` (2026-09-07, `1af0a9b`)** — planned on 2026-09-06 and
 implemented the same cycle; the record is the **last subsection of this entry**. **U2 stays unplanned**
 and is not re-sequenced. ⚠ No anchor is written to that subsection on purpose: its heading carries a
 status, and the doc-anchor convention is still an open decision (*Open decisions for the maintainer*).
@@ -1242,7 +1245,7 @@ to reinstall **forever**, and it now stops. The gain is `3 → 2`, not `3 → 1`
 | **U1.10** | ADR-0039 Amendment A1 | ✅ `3d1e0e8` |
 | **U1.9** | ADR-0045 Amendment A1 | ✅ `3d1e0e8` |
 | **U1.11** | living docs — `cli.md` §3.1 + §3.5c, `design-docker.md` | ✅ `0105390` |
-| **U1.12** | 📝 **SH-1b — the host verification**, two real terminals racing a re-pin | 🔴 **still owed, host-only** |
+| **U1.12** | 📝 **SH-1b — the host verification**, two real terminals racing a re-pin | 🔴 **still owed, host-only** — ✅ its precondition is now met: the host built `develop@172a2a5` on 2026-09-07 |
 
 **Decisions ruled 2026-09-06/07** — the plan's two, plus two the build surfaced:
 
@@ -1269,8 +1272,12 @@ was proven by running its named neutralisation, and three findings came out of t
 
 **Constraints that outlive the unit:**
 
-- ⚠ **`config/entrypoint.sh` is BAKED** — none of SH is live until a host `cco build`. **U1.12 is the
-  only place a real container is measured**, and it is the one row no in-container test can stand in for.
+- ⚠ **`config/entrypoint.sh` is BAKED** — no edit to it is live until a host `cco build`. ✅ **For U1
+  that build has happened** (2026-09-07, image label `cco.build-ref = develop@172a2a5`), so SH is live
+  and U1 is dogfooded: `cco whoami` in this project now reports `image built from: develop@172a2a5`
+  (P0) and `launched by: cco 0.6.0 (clone)` (ID-2/ID-3) — both invisible in-session before the rebuild.
+  **U1.12 is still the only place a real container is measured**, and it is the one row no
+  in-container test can stand in for.
 - ⚠ The **180 s budget is pinned only by a text assertion** on M10 (observing it expire would mean a
   180 s test), and the lock body's **timestamp encoding** is assumed to be epoch by the ageing helper.
   A rewrite to another encoding must teach the helper, never weaken the assertion.
