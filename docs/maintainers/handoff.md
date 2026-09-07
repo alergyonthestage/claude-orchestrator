@@ -16,7 +16,7 @@ Eleven commits sit on `fix/environment/session-execution-identity-u1`, **unmerge
 flowchart TB
     DS["design · session execution identity<br/>✅ APPROVED + MERGED (3eeb409)"] --> P
     P["✅ /plan on U1 — roadmap entry written,<br/>4 decisions ruled"] --> U1
-    U1["✅ U1 · steps 1-4 BUILT + TESTED<br/>11 commits, suite green, docs + 2 ADRs"] --> G
+    U1["✅ U1 · steps 1-4 BUILT + TESTED + REVIEWED<br/>suite green, docs + 2 ADRs"] --> G
     G(("🔴 GATE · the merge")) --> U2
     U2["U2 · steps 5-13 · THE POLICY<br/>cco.version label · reader · §LS · §PB · §CS"]
     U1 -.->|"baked ⇒ inert until a host cco build"| HV["🔴 U1.12 · host verification"]
@@ -27,7 +27,7 @@ flowchart TB
 | Claim | Measured |
 |---|---|
 | Branch / tree | on **`fix/environment/session-execution-identity-u1`**, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
-| 🔴 **U1 is NOT merged** | 11 commits, `develop..HEAD`. `git merge-base --is-ancestor` is **false**. This is the open gate |
+| 🔴 **U1 is NOT merged** | `git merge-base --is-ancestor HEAD develop` is **false**. This is the open gate. ⚠ **No commit count is written here** — `git rev-list --count develop..HEAD`; the previous one was invalidated by the commit that stated it |
 | ✅ **`develop` is LEVEL with `origin/develop`** | `origin/develop` == `develop` == `109d04a`, **0 ahead, 0 behind**. ⭐ The long-standing *"the push is a host step"* gate is **CLOSED** — the host pushed **during** this session, which is exactly the shared-working-tree hazard the roadmap warns about. **Re-measure; never inherit a gate** |
 | ✅ Suite | **1851 passed / 7 failed / 1858**, measured on the branch tip, against a `develop` baseline of **1837 / 7 / 1844** taken the same day in a throwaway worktree. **+14 total, +14 passed, failures unchanged at 7** and verified **name for name** (6 `test_as_*` + `test_paths_symlink_safe_tool_root`). The delta closes exactly: 4 SH · 2 ID-1 · 2 ID-2 · 3 lints · 1 P0 · 2 on the reclaim branch |
 | ⚠ **A rebuild IS owed before any acceptance** | `config/entrypoint.sh` is **baked**. Every part of §SH is inert until a host `cco build` |
@@ -36,7 +36,7 @@ flowchart TB
 
 | Gate | What unblocks it |
 |---|---|
-| 🔴 **Merge U1 into `develop`** | **the human review point** (`rules/git-practices.md`). 11 commits, documentation and code, suite green. Nothing in-session blocks it |
+| 🔴 **Merge U1 into `develop`** | **the human review point** (`rules/git-practices.md`). Suite green, and `/review-implementation` ran 2026-09-07: **clean on the code**, one documentary defect found and corrected on the branch (`9873c3a`). Nothing in-session blocks it |
 | 🔴 **U1.12 — the host verification (SH-1b)** | two real terminals: one re-pins Claude Code while the other starts inside the window. The second must **start**, and at no sampled instant may `bin/claude` be absent to it. ⚠ Needs a host `cco build` first. **No in-container test can stand in for it** — the sandbox proxy catches a missing re-check but cannot observe a transient `ENOENT` |
 | 🔴 **`/plan` on U2** | design steps **5-13**: the `cco.version` label, the shared reader/classifier, §LS, §PB, §CS and the docs. [design §10](environment/design/session-execution-identity.md) |
 | 🔴 **The three ADRs U2 owes** | **ADR-0060 A7** · **ADR-0059 A3** · new `environment/decisions/0061-harness-update-orchestration.md`. ⚠ U1's two are **written**: [ADR-0039 A1](environment/decisions/0039-native-claude-install.md) and [ADR-0045 A1](environment/decisions/0045-session-running-registry.md) |

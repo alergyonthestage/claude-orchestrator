@@ -1175,12 +1175,49 @@ Design steps **1-4** ([§10](environment/design/session-execution-identity.md)).
 reinstall livelock, a marker field that has always written empty, and a build that never says which
 tree it bakes — and none of them consumes any part of the policy U2 specifies.
 
-⏹ **Built on `fix/environment/session-execution-identity-u1`, 11 commits, NOT merged.** Suite
+⏹ **Built on `fix/environment/session-execution-identity-u1`, NOT merged.** ⚠ **No commit count is
+written here on purpose** — `git rev-list --count develop..HEAD`. The previous count was invalidated
+by the commit that stated it, for the second time in this repo. Suite
 **1851 passed / 7 failed of 1858**, against a `develop` baseline of **1837 / 7 / 1844** measured in a
 throwaway worktree the same day: **+14 total, +14 passed**, failures unchanged at **7** and verified
 **name for name** as the known host-only set (6 `test_as_*` + `test_paths_symlink_safe_tool_root`).
 The delta closes exactly — 4 SH · 2 ID-1 · 2 ID-2 · 3 lints · 1 P0 · 2 on the reclaim branch — so
-every added test passes and no pre-existing test changed state.
+every added test passes and no pre-existing test changed state. ✅ **Re-measured 2026-09-07 by a
+second session and again after the review's correction: 1851 / 7 / 1858 all three times, the 7
+identical name for name.**
+
+⏹ **`/review-implementation` ran on U1 (2026-09-07) and returned CLEAN on the code** — no defect, no
+fix in place, no REVIEW NEEDED on behaviour. Its worth is that it **re-executed eight of §7's
+neutralisations** in a throwaway copy: all eight red where the design says they must be, including
+the ID-1 case that reproduces the recorded lesson (the pre-existing `assert_file_contains "version="`
+survives the mutation; only the **value** assertion discriminates).
+
+🔴 **It found one defect, and it was documentary: a count that no reading of the rule produces.** The
+condition is `launcher absent OR no marker for this request`, so `A(2.1.259) → B(latest) → A` performs
+**two** installs and then stops — one per *distinct request*. The shipped test asserts exactly `2`.
+**Five** prose sites said *one*, four of them written by this unit, and one of the five was the
+**header of that same test file, 689 lines above its own assertion**. Corrected on the branch
+(`9873c3a`): ADR-0039 A1.2 keeps its original sentence with a **dated correction** beneath it
+(`rules/documentation.md` — a number in a historical document is corrected by *addition*), while the
+design, `design-docker.md`, the entrypoint comment and the test header are corrected in place. Every
+corrected site now says **where the count comes from**, so it can be re-derived instead of trusted.
+⭐ **The class is the one this repo keeps paying**: the normative rule was right everywhere and the
+**illustration** of it was wrong everywhere — an example is not a measurement, and nobody had derived
+this one from the rule it illustrates. What the count is *for* was never wrong: the alternation used
+to reinstall **forever**, and it now stops. The gain is `3 → 2`, not `3 → 1`.
+
+📝 **Findings the review left open, none blocking, none ruled** — recorded so they are not lost:
+
+| # | finding | why it was not fixed |
+|---|---|---|
+| **minor** | the reclaim of a lock **stale on arrival** logs behind `CCO_DEBUG`; the reclaim at **budget expiry** logs unconditionally. The silent branch is the one that fires in the single case ADR-0039 **A1.5 declares unresolved** (a live holder slower than the stale threshold ⇒ two concurrent installs) — where the trace is worth most | adding a fifth message contradicts **A1.4**, which declares its list complete, and it is perceivable surface ⇒ a ruling |
+| **minor** | `could not obtain the install lock after 180s` can be printed **360 s** in: the reclaim-once branch resets `waited=0` and restarts the budget. The test asserts the literal string, so it cannot notice | the wording is user-facing |
+| **minor** | the extraction-window guard is **loud but not early**: `fail` returns 1, `_extract_claude_install_block` does not propagate it, and `_setup_install_sandbox` is called bare. It works (the sentinel makes `bin/test` mark FAIL), but the block then runs with an empty `$CLAUDE_LOCK` and burns real budgets — measured, one test went from ~120 ms to over 5 min in the counterfactual. Its own comment says *"at setup time"* | test-harness robustness, ~13 call sites |
+| **minor** | `_claude_lock_release`'s comment promises *"only ever remove OUR lock"*; the `[ -z "$owner" ]` branch also removes a peer's lock whose body is not yet written — the very window `CLAUDE_LOCK_GRACE` exists for. The behaviour is probably intended; the **guarantee stated in the comment** is stronger than the code | which of the two is wrong is a ruling |
+| **nit** | `lib/utils.sh` header still says `Dependencies: colors.sh`, but `_cco_running_mark` now calls `_cco_install_provenance` (`lib/paths.sh`). Harmless at runtime | — |
+| **nit** | `lib/cmd-init.sh:111` prints `Building Docker image...` immediately before calling `cmd_build`, which now emits **M0**. Two banners on `cco init`, the first being the one **P0 exists to replace** | perceivable output |
+| **nit** | `lib/cmd-build.sh` calls `_cco_build_ref` **twice** (announcement + build-arg): two `git` invocations, and in principle two different answers. A `local ref` would make the announced ref and the baked one the same string | — |
+| **nit** | the marker sanitiser `${CLAUDE_REQ//[!A-Za-z0-9._-]/_}` lets `.` and `..` through. `CLAUDE_CODE_VERSION=..` points the marker at a directory ⇒ `-f` always false ⇒ reinstall on every start. **No traversal** (`/` is mapped) — a reinstall loop on pathological input | — |
 
 | id | entry | status |
 |---|---|---|
