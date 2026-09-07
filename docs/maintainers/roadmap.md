@@ -158,8 +158,12 @@ narrative, the lessons, and the per-stage records live in
   `--no-ff` merges in that order: `6208228` (the five A5/A8 units) and `90c1391` (ADR-0038 + design).
   Both feature branches were deleted locally with `-d` — it did not refuse, and `git log develop..<b>`
   was **0 for both** before the deletion.
-  ✅ **`develop` is LEVEL with `origin/develop`** — measured 2026-09-04 at `930918c`, `0` in both
-  directions. The push carried A10.2 wave 1 (`471ab4c`), the hooks worktree-probe fix (`d0de776`) and
+  🔴 **`develop` is AHEAD of `origin/develop` — a push is owed to the host** (measured 2026-09-07,
+  right after U1's merge; `0` behind). ⚠ **The count is deliberately not written** — measure it.
+  ⭐ Its predecessor gate closed **without anyone in-session doing it**: the host pushed mid-session
+  on 2026-09-04 while a handoff still carried the gate as open. **Re-measure; never inherit a gate.**
+  *(Superseded: `develop` was LEVEL with `origin/develop` — measured 2026-09-04 at `930918c`, `0` in
+  both directions.)* The push carried A10.2 wave 1 (`471ab4c`), the hooks worktree-probe fix (`d0de776`) and
   the session's documentation. It was a **host step**, detected rather than assumed: SSH remote
   (`git@github.com:…`), **no** credential helper, **no** `GITHUB_TOKEN`, `gh` not authenticated
   (`rules/git-practices.md`). ⚠ **No count is written here on purpose** — measure it with
@@ -1168,16 +1172,21 @@ renaming it would strand every existing sandbox.
 `cco project save` in dev mode commits into the user's repo — recoverable, noisy · the version gate
 **stays dormant**, nothing here wakes it.
 
-##### ▶ U1 — the defects — BUILT AND TESTED (2026-09-07), one gate open
+##### U1 — the defects — MERGED 2026-09-07, one host gate open
 
 Design steps **1-4** ([§10](environment/design/session-execution-identity.md)). *Why now*: all four are
 **measured defects that cost something today** — SH-1's ~30 s machine-wide `ENOENT` window, SH-2's
 reinstall livelock, a marker field that has always written empty, and a build that never says which
 tree it bakes — and none of them consumes any part of the policy U2 specifies.
 
-⏹ **Built on `fix/environment/session-execution-identity-u1`, NOT merged.** ⚠ **No commit count is
-written here on purpose** — `git rev-list --count develop..HEAD`. The previous count was invalidated
-by the commit that stated it, for the second time in this repo. Suite
+⏹ **MERGED into `develop` 2026-09-07** as a single `--no-ff` merge (`1af0a9b`), after the review
+below. The branch `fix/environment/session-execution-identity-u1` was deleted with **`git branch -d`**
+and it did **not** refuse; `git log develop..<branch>` was empty first, which is the check that
+matters (`rules/git-practices.md`). ⭐ **The merged tree is byte-identical to the branch tip**
+(`git diff --stat 7af313d develop` → empty), so the suite figure below holds on `develop` **by
+construction** — a stronger statement than a re-run, which only measures. ⚠ **No commit count is
+written here on purpose** — `git rev-list --count origin/develop..develop`. The previous count was
+invalidated by the commit that stated it, for the second time in this repo. Suite
 **1851 passed / 7 failed of 1858**, against a `develop` baseline of **1837 / 7 / 1844** measured in a
 throwaway worktree the same day: **+14 total, +14 passed**, failures unchanged at **7** and verified
 **name for name** as the known host-only set (6 `test_as_*` + `test_paths_symlink_safe_tool_root`).
