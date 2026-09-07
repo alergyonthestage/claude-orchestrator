@@ -1025,8 +1025,8 @@ handed back are RULED.** Artifact:
 covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
 inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
 ⏹ **U1 IS MERGED into `develop` (2026-09-07, `1af0a9b`)** — planned on 2026-09-06 and
-implemented the same cycle; the record is the **last subsection of this entry**. **U2 stays unplanned**
-and is not re-sequenced. ⚠ No anchor is written to that subsection on purpose: its heading carries a
+implemented the same cycle; the record is the **last subsection of this entry**. ▶ **U2 IS PLANNED
+(2026-09-07) and split into U2a → U2b**; the other five wave-2 items are not re-sequenced. ⚠ No anchor is written to that subsection on purpose: its heading carries a
 status, and the doc-anchor convention is still an open decision (*Open decisions for the maintainer*).
 
 ⚠ **This entry is NOT `done`, and its branch is gone.** The analysis and design halves are discharged,
@@ -1283,6 +1283,89 @@ was proven by running its named neutralisation, and three findings came out of t
   A rewrite to another encoding must teach the helper, never weaken the assertion.
 - **No `changelog.yml` entry and no migration**: nothing here is a flag or a config field, and U1-D1
   is what keeps it that way.
+
+##### ▶ U2a — the divergence policy — PLANNED 2026-09-07
+
+Design steps **5-8** ([§10](environment/design/session-execution-identity.md)). *Why now*: this is what
+the two analyses were opened for — FI-87, FI-86 p2 and §6.2 — and **it needs no host round-trip**: every
+gate here runs host-side, before the container exists, so the hermetic suite is a sufficient oracle.
+
+🔴 **Sequencing RULED 2026-09-07: U2 splits into U2a → U2b.** The two axes share **no file and no ADR**;
+U2a is `lib/` plus one `Dockerfile` line and is accepted without a rebuild, while all of U2b is **baked**.
+Keeping them together would park §LS and §PB behind a host gate they do not need. The alternative of
+doing the baked work first was declined: it front-loads §CS, which the design places last precisely
+because *"it is the only step whose absence costs nothing today"*.
+
+| id | entry | depends on |
+|---|---|---|
+| **U2a.1** | ID-4 — `ARG CCO_VERSION` + `LABEL cco.version` in the **final stage**, the `--build-arg` from `cmd-build.sh` fed by U1's `_cco_version()`, and the static test | — |
+| **U2a.2** | `_cco_image_identity` — **one** `docker image inspect`, both labels, never `docker run` (LS-1) | U2a.1 |
+| **U2a.3** | `_cco_baked_paths()` + the `COPY`-coverage lint (LS-4c) | — |
+| **U2a.4** | `_cco_divergence_class` → `agree｜diverge｜unknown`; `unknown` is **never equal to anything, including itself** (LS-3) | U2a.2 · U2a.3 |
+| **U2a.5** | §LS — wired after `docker.image` resolves and **before** the ADR-0059 gate; the same helper from `cmd_new` (D9); the two-tier remedy; `--force` on both verbs; `--dry-run` evaluates without gating | U2a.4 |
+| **U2a.6** | §PB — `_cco_build_tag_owned`, the tree clause (PB-3), the arm/end pairing (PB-6), the parameterised `[S/a]` prompt | U2a.4 |
+| **U2a.7** | **ADR-0060 Amendment A7** — the two-tier policy and the production boundary | U2a.5 · U2a.6 |
+| **U2a.8** | **ADR-0059 Amendment A3** — the gate extends to `cco build`, scoped by the **property**; D20's always-pause does **not** transfer | U2a.6 |
+| **U2a.9** | living docs — `cli.md` (`--force`), `custom-environment.md:227`, `changelog.yml` for `--force` (**additive**) | U2a.5 · U2a.6 |
+
+| id | decision | ruling |
+|---|---|---|
+| **U2a-D1** 🆕 | LS-4c's lint reads *"every `COPY <src>` **first argument**"* | 🔴 **RULED 2026-09-07: read EVERY source argument** — all but the last, skipping `--from=` and `--chown=` flags. Measured: `COPY proxy/go.mod proxy/go.sum* ./` and `COPY changelog.yml package.json /opt/cco/` each carry a **second** source that the specified lint never reads. It passes today because both happen to be covered — a guard narrower than what it declares, which is the class §7's LS-4c row exists to forbid (*"the guard cannot silently narrow"*) |
+
+**Constraints:**
+
+- ⚠ **The hermetic suite sees these edits; a manual in-session `cco start` does not.** The suite sources
+  `lib/` from `REPO_ROOT`, but store-touching verbs in a session run the **image-baked** cco. Do not read
+  a hand-run smoke test as evidence either way.
+- The classifier is a **lower bound on silence, never on reporting**: unmatched ⇒ bakes ⇒ report.
+- ✅ The design's `_cco_baked_paths` list was **re-measured against the `Dockerfile` on 2026-09-07** and
+  covers all 14 `COPY` lines. It is a snapshot, not a guarantee — U2a.3's lint is what keeps it true.
+- The `cco.version` value comes from U1's **single producer** `_cco_version()`, never a second reader of
+  `package.json`.
+
+##### ▶ U2b — the harness consumption — PLANNED 2026-09-07
+
+Design steps **9-12** ([§10](environment/design/session-execution-identity.md)). *Why now*: it closes
+FI-88 and GC-4a/c/d, and it is second because **all of it is baked** — one `cco build` and one real-container
+gate serve the whole unit if it lands together.
+
+🔴 **U2b.0 is new, is not in the design, and blocks every other row.** The entrypoint's test harness
+extracts a **window** — `/^CLAUDE_BIN=/` … `/^# ── Debug: log env vars/`, today lines **274-515**. CS-1 and
+CS-6 are specified to sit **above the launch branch**, which is line **522**. ⇒ placed as specified they
+fall **outside the window and are executed by no test, while the suite reports green**. U1 paid for this
+exact shape once (8 of 10 green with the mutex hoisted out of reach). The harness's own comment states the
+contract: *"keep them inside the window, or move the anchor and prove the move discriminates."*
+
+⚠ **The design's §CS line numbers are stale**: it cites `:331` / `:334` / `:340`, which U1's mutex pushed
+to **`:522` / `:525` / `:531`**. The *structure* it describes is unchanged and was re-verified 2026-09-07 —
+two arms, the `tmux` one a **child** whose exit code is waited on, the other an `exec`.
+
+| id | entry | depends on |
+|---|---|---|
+| **U2b.0** 🆕 | move the extraction window past the launch branch and **prove the move discriminates** | — |
+| **U2b.1** | CS-1 — `/run/cco/session.env`, written **above** the launch branch, container-local | U2b.0 |
+| **U2b.2** | CS-2 — the three-field oracle; the `/proc/<ancestor>/exe` walk; `claude --version` **banned** for `running` | U2b.1 |
+| **U2b.3** | CS-3 — the `Claude Code` block in `cco whoami`'s in-session branch | U2b.2 |
+| **U2b.4** | CS-4 — the statusline tag + **M7**, a `note` and never a `warn` | U2b.2 |
+| **U2b.5** | CS-5 — the lever: `_cco_harness_updates_file`, `project.yml` `harness.updates`, `--harness-updates` on `start`/`new`, the four-row precedence, **M8** | — |
+| **U2b.6** | CS-6 — the hard-link hold, the check-and-degrade, the host-side reaper | U2b.0 |
+| **U2b.7** | **ADR-0061** `harness-update-orchestration` — explicitly an ADR-0039 **extension, never a reversal** | U2b.1…U2b.6 |
+| **U2b.8** | living docs — `cli.md`, `changelog.yml` (**additive**), `templates/project/base/project.yml`; and [`engineering/design/dev-execution-mode.md`](engineering/design/dev-execution-mode.md) **§6.2 shrinks to a pointer** (design step 13) | all above |
+| **U2b.9** | 🔴 **host gate**: `cco build`, then CS-1b and CS-6e verified in **both** launch modes on a real container | U2b.8 |
+
+**Constraints:**
+
+- ⚠ **`config/entrypoint.sh` and `config/hooks/statusline.sh` are BAKED** — nothing in U2b is live until a
+  host `cco build`. Acceptance cannot precede it.
+- ⚠ **A guard on one of two arms is an unreachable guard on the other.** CS-1 and CS-6 go above the branch,
+  and CS-1b / CS-6e assert the record and the hold with `TEAMMATE_MODE=tmux` **and** with it unset. A test
+  written for one mode passes either way.
+- ⚠ **`claude --version` is not an oracle for `running`** — it execs the symlink, so it reports *installed*
+  and makes the announcement structurally unreachable.
+- ⚠ The held link is keyed by **container id** (`/etc/hostname`), never `PROJECT_NAME` — project names are
+  the ADR-0047 S1 confidential class and the install dir is visible to every session.
+- `harness.updates`, `--harness-updates` and `~/.cco/harness-updates` are **additive** ⇒ `changelog.yml`
+  entries, template updated, **no migration**.
 
 #### A12 — `cco doctor`: one verb that answers *is anything wrong* — ▶ **NEW, opened 2026-08-31**
 

@@ -428,8 +428,14 @@ the `Dockerfile`, not from a hand-kept list.** A path **bakes** iff it is covere
 in the `Dockerfile` (`proxy/`, `config/`, `bin/`, `lib/`, `templates/`, `docs/users/`,
 `changelog.yml`, `package.json`, `defaults/managed/`, plus the `Dockerfile` itself). Declared once
 in `_cco_baked_paths()`, and kept honest by a **static lint** in `tests/test_invariants.sh` in the
-repo's own idiom: every `COPY <src>` first argument (excluding `--from=` stage copies) must be
-covered by a declared prefix, and every declared prefix must appear in the `Dockerfile`.
+repo's own idiom: **every source argument** of every `COPY` — all but the last, skipping `--from=`
+stage copies and `--chown=`-style flags — must be covered by a declared prefix, and every declared
+prefix must appear in the `Dockerfile`.
+> 🔴 **RULED 2026-09-07 (U2a-D1), correcting this rule's first form.** It read *"every `COPY <src>`
+> **first** argument"*. Measured: `COPY proxy/go.mod proxy/go.sum* ./` and
+> `COPY changelog.yml package.json /opt/cco/` each carry a **second** source that a first-argument
+> reader never sees. Both are covered today, so the lint passes — a guard **narrower than what it
+> declares**, which is the exact class the LS-4c row of §7 exists to forbid.
 **Unmatched ⇒ bakes ⇒ report.** ⇒ the classifier is a **lower bound on silence, never on
 reporting**: it can make a message fire that need not, never suppress one that should.
 
@@ -471,18 +477,21 @@ for.
 ### §CS — Consumption: the harness (GC-4a/c/d)
 
 **CS-1 — record at session start, container-locally.** The entrypoint, after the install/re-pin block
-and **before the launch branch at `config/entrypoint.sh:331`**, writes `/run/cco/session.env`:
+and **before the launch branch at `config/entrypoint.sh:522`** (`:331` when this was written; U1's
+mutex moved it — the structure below is unchanged and was re-verified 2026-09-07), writes
+`/run/cco/session.env`:
 `harness_started_on=<version>`, `harness_requested=<CLAUDE_CODE_VERSION or 'default'>`,
 `harness_held=<yes|no>`. `/run/cco/` is **container-local by construction** — it is not a bind mount,
 so it is per-session, costs nothing shared, and vanishes with the container. Nothing per-session is
 written into the shared install tree except the hold (CS-6), which is keyed by container id.
 
 🔴 **Placement is a correctness constraint, not a detail — measured 2026-09-05.** The entrypoint has
-**two** launch sites, not one: `:334` (`TEAMMATE_MODE=tmux`, which runs `tmux new-session` as a
-**child** and waits on its exit code — not an `exec`) and `:340` (`exec gosu claude claude …`, every
-other mode). They are the two arms of one `if`/`else` opened at `:331`. ⇒ anything placed *"before
-`:334`"* lands **inside the `tmux` arm** and is skipped entirely on the other path. Both CS-1 and CS-6
-go **before `:331`**, above the branch. This project's own idiom for it: *a guard on one of two arms
+**two** launch sites, not one: `:525` (`TEAMMATE_MODE=tmux`, which runs `tmux new-session` as a
+**child** and waits on its exit code — not an `exec`) and `:531` (`exec gosu claude claude …`, every
+other mode). They are the two arms of one `if`/`else` opened at `:522`. ⇒ anything placed *"before
+`:525`"* lands **inside the `tmux` arm** and is skipped entirely on the other path. Both CS-1 and CS-6
+go **before `:522`**, above the branch. *(Line numbers restated 2026-09-07 after U1; they were
+`:334` / `:340` / `:331` when this section was written.)* This project's own idiom for it: *a guard on one of two arms
 is an unreachable guard on the other.*
 
 **CS-2 — three fields, three independent sources, and one of the obvious oracles is FALSE.**
@@ -577,7 +586,7 @@ is exactly what an acceptance check needs — but it is an unversioned text surf
 path parses it.
 
 **CS-6 — hold the running version (GC-4d = B, unconditional, check-and-degrade).** At start, after
-the launcher is resolved and **before the launch branch at `config/entrypoint.sh:331`** (CS-1's
+the launcher is resolved and **before the launch branch at `config/entrypoint.sh:522`** (CS-1's
 placement constraint, for the same reason), the entrypoint makes one hard link:
 
 ```
@@ -700,7 +709,7 @@ whose mutation leaves the suite green is an unmeasured guard.
 | **LS-6** | `CCO_ASSUME_YES=1 cco start <p>` on the end-user divergence ⇒ **still exit 1** | letting the gate/`ASSUME_YES` swallow the `die` | exit 0 — GC-1 option (B)'s named hole reappears |
 | **LS-7** | the same divergence produces the same outcome under `cco new` | calling the helper only from `cmd_start` | `cco new` is silent — D9's *"the twin verb keeps the defect"* |
 | **CS-1** | `/run/cco/session.env`'s `harness_started_on` equals `basename $(readlink ~/.local/bin/claude)` at boot | not writing the record | `cco whoami`'s `started on` reads `unknown` |
-| **CS-1b** 🔴 | the record exists **in both launch modes** — assert it with `TEAMMATE_MODE=tmux` **and** with `TEAMMATE_MODE` unset | moving the write from before `:331` to inside the `tmux` arm (before `:334`) | the **non-tmux** case only. ⚠ A test written for one mode passes either way — this row exists because the design's first draft carried that exact placement error |
+| **CS-1b** 🔴 | the record exists **in both launch modes** — assert it with `TEAMMATE_MODE=tmux` **and** with `TEAMMATE_MODE` unset | moving the write from before `:522` to inside the `tmux` arm (before `:525`) | the **non-tmux** case only. ⚠ A test written for one mode passes either way — this row exists because the design's first draft carried that exact placement error |
 | **CS-2** | after repointing `bin/claude` at a second installed version, `cco whoami` reports `running ≠ installed` and emits **M7**; the statusline shows the tag | sourcing `running` from `claude --version` | **the announcement never fires** — `claude --version` execs the symlink, so `installed == running` by construction. The guard becomes unreachable; this is the row C2 exists for |
 | **CS-3** | the reported `running` equals `basename $(readlink /proc/<ancestor>/exe)`, and in the repointed case differs from `claude --version` | using `pgrep -x claude \| head -1` | in tmux teammate mode the wrong `claude` is sampled and the answer is non-deterministic |
 | **CS-4** | M7's level is `note`: it appears under `note:` and, at a **start**, does not escalate the pause to `[S/a]` | spelling it `warn` | the pause escalates — D1 makes it gate the **launch**, which is the wrong place for a mid-session condition |
@@ -800,6 +809,18 @@ independent value, not by boundary.**
 
 ⇒ **U1 goes to `/plan` first and merges on its own.** U2 follows. This does not re-order the steps —
 the table below is unchanged — it declares where the seam falls.
+
+🔴 **RULED 2026-09-07, at U2's plan gate: U2 splits again, into U2a → U2b.**
+
+| Unit | Steps | Why it is separable |
+|---|---|---|
+| **U2a — the policy** | **5 · 6 · 7 · 8** | one `Dockerfile` line plus `lib/`. Every gate here runs **host-side, before the container exists**, so the hermetic suite is a sufficient oracle and the unit is accepted with **no host round-trip** |
+| **U2b — the consumption** | **9 … 12** | `config/entrypoint.sh` and `config/hooks/statusline.sh` — **all of it baked**. One `cco build` and one real-container gate serve the whole unit if it lands together |
+
+The two share **no file and no ADR** (U2a: ADR-0060 A7 + ADR-0059 A3; U2b: the new ADR-0061). Keeping
+them in one unit would park §LS and §PB behind a host gate they do not need. Doing the **baked** work
+first was declined: it front-loads §CS, which step 12's own justification places last because *"it is
+the only step whose absence costs nothing today"*. Step **13**'s docs divide along the same seam.
 
 | # | Step | Touches | Why here |
 |---|---|---|---|
