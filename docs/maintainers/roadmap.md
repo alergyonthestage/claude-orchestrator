@@ -1175,10 +1175,12 @@ Design steps **1-4** ([§10](environment/design/session-execution-identity.md)).
 reinstall livelock, a marker field that has always written empty, and a build that never says which
 tree it bakes — and none of them consumes any part of the policy U2 specifies.
 
-⏹ **Built on `fix/environment/session-execution-identity-u1`, 7 commits, NOT merged.** Suite
-**1849 passed / 7 failed of 1856**, against a `develop` baseline of **1837 / 7 / 1844**
-measured in a throwaway worktree the same day: ****+12 total, +12 passed****, failures unchanged at **7** and verified
+⏹ **Built on `fix/environment/session-execution-identity-u1`, 11 commits, NOT merged.** Suite
+**1851 passed / 7 failed of 1858**, against a `develop` baseline of **1837 / 7 / 1844** measured in a
+throwaway worktree the same day: **+14 total, +14 passed**, failures unchanged at **7** and verified
 **name for name** as the known host-only set (6 `test_as_*` + `test_paths_symlink_safe_tool_root`).
+The delta closes exactly — 4 SH · 2 ID-1 · 2 ID-2 · 3 lints · 1 P0 · 2 on the reclaim branch — so
+every added test passes and no pre-existing test changed state.
 
 | id | entry | status |
 |---|---|---|

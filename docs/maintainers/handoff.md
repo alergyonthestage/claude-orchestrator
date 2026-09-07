@@ -9,14 +9,14 @@
 ## Where we are
 
 **Phase: Implementation, finished for U1; the next transition is the merge.** The plan for U1 was
-written and approved on 2026-09-06; U1 was implemented, tested and documented on 2026-09-06/07. Nine
-commits sit on `fix/environment/session-execution-identity-u1`, **unmerged**. U2 is still unplanned.
+written and approved on 2026-09-06; U1 was implemented, tested and documented on 2026-09-06/07.
+Eleven commits sit on `fix/environment/session-execution-identity-u1`, **unmerged**. U2 is still unplanned.
 
 ```mermaid
 flowchart TB
     DS["design · session execution identity<br/>✅ APPROVED + MERGED (3eeb409)"] --> P
     P["✅ /plan on U1 — roadmap entry written,<br/>4 decisions ruled"] --> U1
-    U1["✅ U1 · steps 1-4 BUILT + TESTED<br/>9 commits, suite green, docs + 2 ADRs"] --> G
+    U1["✅ U1 · steps 1-4 BUILT + TESTED<br/>11 commits, suite green, docs + 2 ADRs"] --> G
     G(("🔴 GATE · the merge")) --> U2
     U2["U2 · steps 5-13 · THE POLICY<br/>cco.version label · reader · §LS · §PB · §CS"]
     U1 -.->|"baked ⇒ inert until a host cco build"| HV["🔴 U1.12 · host verification"]
@@ -27,17 +27,16 @@ flowchart TB
 | Claim | Measured |
 |---|---|
 | Branch / tree | on **`fix/environment/session-execution-identity-u1`**, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
-| 🔴 **U1 is NOT merged** | 9 commits, `develop..HEAD`. `git merge-base --is-ancestor` is **false**. This is the open gate |
+| 🔴 **U1 is NOT merged** | 11 commits, `develop..HEAD`. `git merge-base --is-ancestor` is **false**. This is the open gate |
 | ✅ **`develop` is LEVEL with `origin/develop`** | `origin/develop` == `develop` == `109d04a`, **0 ahead, 0 behind**. ⭐ The long-standing *"the push is a host step"* gate is **CLOSED** — the host pushed **during** this session, which is exactly the shared-working-tree hazard the roadmap warns about. **Re-measure; never inherit a gate** |
-| Suite | see *Open gates* — the final run was still in flight when this was written. The last complete measurement on this branch was **1849 passed / 7 failed / 1856**, against a `develop` baseline of **1837 / 7 / 1844** taken the same day in a throwaway worktree; the 7 identical **name for name** (6 `test_as_*` + `test_paths_symlink_safe_tool_root`). Two tests landed after that run (`test_entrypoint_claude_install` went 10 → **12**, verified separately) |
+| ✅ Suite | **1851 passed / 7 failed / 1858**, measured on the branch tip, against a `develop` baseline of **1837 / 7 / 1844** taken the same day in a throwaway worktree. **+14 total, +14 passed, failures unchanged at 7** and verified **name for name** (6 `test_as_*` + `test_paths_symlink_safe_tool_root`). The delta closes exactly: 4 SH · 2 ID-1 · 2 ID-2 · 3 lints · 1 P0 · 2 on the reclaim branch |
 | ⚠ **A rebuild IS owed before any acceptance** | `config/entrypoint.sh` is **baked**. Every part of §SH is inert until a host `cco build` |
 
 ## Gates still open
 
 | Gate | What unblocks it |
 |---|---|
-| 🔴 **Merge U1 into `develop`** | **the human review point** (`rules/git-practices.md`). 9 commits, documentation and code, suite green. Nothing in-session blocks it |
-| 🔴 **Confirm the final suite figure** | a full `bin/test` on the branch tip was running when this was written; its log is at `/workspace/u1-final-suite.log` (⚠ container-only, gone on exit). Expected **+14 total / +14 passed** over the 1837/7/1844 baseline, failures unchanged at 7. **Re-run it** rather than trust this sentence |
+| 🔴 **Merge U1 into `develop`** | **the human review point** (`rules/git-practices.md`). 11 commits, documentation and code, suite green. Nothing in-session blocks it |
 | 🔴 **U1.12 — the host verification (SH-1b)** | two real terminals: one re-pins Claude Code while the other starts inside the window. The second must **start**, and at no sampled instant may `bin/claude` be absent to it. ⚠ Needs a host `cco build` first. **No in-container test can stand in for it** — the sandbox proxy catches a missing re-check but cannot observe a transient `ENOENT` |
 | 🔴 **`/plan` on U2** | design steps **5-13**: the `cco.version` label, the shared reader/classifier, §LS, §PB, §CS and the docs. [design §10](environment/design/session-execution-identity.md) |
 | 🔴 **The three ADRs U2 owes** | **ADR-0060 A7** · **ADR-0059 A3** · new `environment/decisions/0061-harness-update-orchestration.md`. ⚠ U1's two are **written**: [ADR-0039 A1](environment/decisions/0039-native-claude-install.md) and [ADR-0045 A1](environment/decisions/0045-session-running-registry.md) |
@@ -54,8 +53,9 @@ flowchart TB
 ## How to resume
 
 1. `git branch --show-current` — expect **`fix/environment/session-execution-identity-u1`**.
-2. **Re-run the suite** (`bin/test`) and compare against **1837 / 7 / 1844**. Do not trust the figure
-   in this document; the point of the baseline is that it is re-measurable.
+2. **Re-run the suite** (`bin/test`) and compare against **1837 / 7 / 1844** — the branch measured
+   **1851 / 7 / 1858**. Do not trust the figure in this document; the point of a baseline is that it
+   is re-measurable, and a number written down is only ever a claim about the past.
    ⚠ `bin/test --file <name>.sh` runs **zero** tests and still prints a green `Results:` line. The
    correct form omits `.sh`.
 3. **Merge U1** if the figure holds — that is the open gate, and it is the maintainer's call.
@@ -70,7 +70,6 @@ flowchart TB
 
 The [roadmap](roadmap.md) is the single source of truth for status; this list points at it.
 
-- [ ] 🔴 **Re-run the full suite and compare to 1837/7/1844** — *Before wave 2 · U1*
 - [ ] 🔴 **Merge U1 into `develop`** (human gate), then delete the branch with `git branch -d`
 - [ ] 🔴 **Host: `cco build`**, then **run U1.12** (SH-1b, two terminals) — *U1.12*
 - [ ] 🔴 **`/plan` on U2**, design steps 5-13
