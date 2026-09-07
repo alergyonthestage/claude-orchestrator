@@ -458,11 +458,12 @@ usage() {
     printf '%s\n' "$_body"
 }
 
-# Print the cco version. Source of truth = package.json `version` at the package
-# root (ADR-0037 D7) — no hardcoded string to drift. jq is already required.
+# Print the cco version. A CALLER of _cco_version() (lib/utils.sh), the single
+# producer — see its comment for why there is exactly one (§ID-1). The rendering of
+# an unknowable version stays here, because this surface names the root it looked
+# under and the other two callers legitimately say it differently.
 _cco_print_version() {
-    local pkg="$REPO_ROOT/package.json" v=""
-    [[ -f "$pkg" ]] && command -v jq >/dev/null 2>&1 && v="$(jq -r '.version // empty' "$pkg" 2>/dev/null)"
+    local v; v="$(_cco_version)"
     if [[ -n "$v" ]]; then
         printf 'cco %s\n' "$v"
     else

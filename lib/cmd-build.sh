@@ -104,7 +104,14 @@ EOF
     fi
 
     check_docker
-    info "Building Docker image '$IMAGE_NAME'..."
+    # P0 (design: environment/design/session-execution-identity.md §P0, message M0).
+    # Announce the SOURCE, not just the target. `cco build` used to name only the image
+    # it was about to overwrite, so a build run by an npm-installed cco while the
+    # maintainer stood in a clone looked identical to a build of that clone — the
+    # incident behind FI-86. The build ref and REPO_ROOT together are what discriminate.
+    # `_cco_build_ref` is fail-safe: no git, no repo or a detached HEAD degrade to a
+    # legible marker rather than breaking the build.
+    info "Building '$IMAGE_NAME' from $(_cco_build_ref) ($REPO_ROOT)"
 
     # Bake the Claude Code channel/version default into the image. Precedence:
     # the one-off --claude-version flag, else the ~/.cco/claude-version config

@@ -149,6 +149,19 @@ Examples:
 
 MCP packages can also be listed in `~/.cco/mcp-packages.txt` (one per line) for automatic loading on every build.
 
+**`cco build` announces the tree it is about to bake**, before Docker starts:
+
+```
+ℹ Building 'claude-orchestrator:latest' from develop@930918c (/Users/you/projects/claude-orchestrator)
+```
+
+Read it as *target ← source*. The image name is what gets overwritten; the ref and the
+path are the tree the code comes from — and that path is **not** necessarily the
+directory you are standing in. `cco` resolves its own framework tree through its symlink,
+so an npm-installed `cco` run from inside a clone builds **the npm tree**, and used to say
+nothing to distinguish that from building the clone. Check the path in this line before
+concluding which code your next session will run.
+
 **Claude Code is installed by the native installer, not baked into the image.** On the
 first `cco start` the entrypoint installs Claude Code into a persistent cache
 (bind-mounted into `~/.local`), so it **auto-updates in place** — you do not need to
@@ -882,7 +895,7 @@ none of npm's, Homebrew's, or a git clone's layout, and `REPO_ROOT` when it isn'
 
 | Block | Contents |
 |-------|----------|
-| **Session** | `identity` (the project name) · `editing target` (config-editor's `--project` targets, only when set) · `code repos` (mounted repos, or `— (config only)`) · `image built from` (the source ref baked into the image at build time) |
+| **Session** | `identity` (the project name) · `editing target` (config-editor's `--project` targets, only when set) · `code repos` (mounted repos, or `— (config only)`) · `image built from` (the source ref baked into the image at build time) · `launched by` (the cco **on the host** that started this session, and how that cco was installed) |
 | **Access** | `level` — the **preset name** when the resolved triple is symmetric, else `custom (global=…,current=…,others=…)`, which is the copy-pasteable `--cco-access` value · `triple` (`G`/`Pc`/`Po` + read/write scope) · `claude_access` with **both** its `(Cr,Cp,Cg,Co)` triple and its `entries` classes · `show_host_paths`. A **Resolved cells** block then lists every file whose governance differs from its tree — chiefly `CLAUDE.md`, which is `ask` on two trees that are otherwise `ro`. |
 | **Config trees (.cco)** | `rw` / `ro` / `—` per tree: project config (`<repo>/.cco`), personal store + registry (`~/.cco`), llms cache, and other projects' config (shown only when `Po ≥ ro`) |
 | **Authoring trees (.claude)** | `rw` / `ro` / `—` per tree: repo-native `Cr`, project `Cp`, global `Cg`, and other projects' `Co` (shown only when `Co = rw`) |
@@ -894,6 +907,18 @@ ADR-0047 privilege boundary: these values are enforced by the setuid `cco-svc` h
 > `image built from` is the line to check before trusting a probe: a `lib/` edit is
 > invisible to any store-touching verb until the next `cco build`, so it names the ref
 > the running image was built from rather than the working tree.
+
+> **`launched by` and `image built from` answer different questions, and they diverge.**
+> `launched by` is the cco **on the host** that started this session — e.g.
+> `cco 0.6.0 (clone)`; `image built from` is the cco **inside the container** it started.
+> They are separate artefacts: upgrading the CLI without rebuilding the image leaves a
+> session running the older orchestrator, which is exactly what the pair makes visible.
+> It renders `unknown` on a session started by a cco that predates this record — never a
+> fabricated value.
+>
+> ⚠ **`launched by` is diagnostic, never a permission.** It is carried by the container
+> environment, which an in-session agent can overwrite; nothing in cco gates on it. Every
+> access decision is taken on the host before the container exists.
 
 ---
 

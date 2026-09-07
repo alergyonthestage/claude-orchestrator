@@ -255,12 +255,22 @@ mkdir -p /home/claude/.local/bin /home/claude/.local/share/claude \
 chown claude:claude /home/claude/.local /home/claude/.local/bin \
     /home/claude/.local/share/claude /home/claude/.local/state \
     /home/claude/.cache 2>/dev/null || true
-if [ ! -x /home/claude/.local/bin/claude ] || \
-   [ "$(cat /home/claude/.local/bin/.cco-claude-channel 2>/dev/null)" != "$CLAUDE_REQ" ]; then
-    gosu claude env CLAUDE_REQ="$CLAUDE_REQ" bash -c \
-        'curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_REQ"' \
-        || { echo "[entrypoint] FATAL: Claude Code install failed" >&2; exit 1; }
-    echo "$CLAUDE_REQ" | gosu claude tee /home/claude/.local/bin/.cco-claude-channel >/dev/null
+# Condensed. The real block is ~200 lines (the mutex, the stale-lock reclaim, the
+# rename-aside and its restore); read config/entrypoint.sh rather than this sketch.
+if [ ! -x .local/bin/claude ] || [ ! -f .local/bin/.cco-claude-req/"$CLAUDE_REQ" ]; then
+    _claude_lock_acquire                  # mkdir mutex, 180s wait, 300s stale reclaim
+    if _claude_install_needed; then       # RE-CHECKED under the lock — this closes the window
+        mv .local/bin/claude .local/bin/.claude.cco-prev   # aside, never rm
+        if gosu claude env CLAUDE_REQ="$CLAUDE_REQ" bash -c \
+            'curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_REQ"'; then
+            rm -rf .local/bin/.claude.cco-prev
+            printf ... > .local/bin/.cco-claude-req/"$CLAUDE_REQ"   # one file per request
+        else
+            mv .local/bin/.claude.cco-prev .local/bin/claude        # put back what we displaced
+            echo "[entrypoint] FATAL: Claude Code install failed" >&2; exit 1
+        fi
+    fi
+    _claude_lock_release
 fi
 
 # ── Debug: log env vars and auth state ────────────────────────────────
@@ -307,12 +317,20 @@ auto-updater stays enabled (no `DISABLE_AUTOUPDATER`).
 
 ```mermaid
 flowchart TD
-  S["cco start → entrypoint"] --> Q{".local/bin/claude present?"}
-  Q -- no --> I["install: curl install.sh | bash -s $REQ"]
-  Q -- yes --> C{"channel marker == requested?"}
-  C -- no --> I
-  C -- yes --> R["run claude (auto-updater keeps latest/stable current in place)"]
-  I --> M["write channel marker (.local/bin/.cco-claude-channel)"] --> R
+  S["cco start → entrypoint"] --> Q{"launcher present AND a marker
+  for THIS request?"}
+  Q -- yes --> R["run claude (auto-updater keeps latest/stable current in place)"]
+  Q -- no --> L["acquire .local/bin/.cco-install.lock
+  (mkdir mutex — 180s wait, 300s stale reclaim)"]
+  L --> Q2{"RE-CHECK under the lock:
+  still needed?"}
+  Q2 -- "no, a peer installed it" --> R
+  Q2 -- yes --> A["rename the launcher aside
+  → .local/bin/.claude.cco-prev"]
+  A --> I["install: curl install.sh | bash -s $REQ"]
+  I -- ok --> M["drop .local/bin/.cco-claude-req/&lt;request&gt;,
+  unlink the aside"] --> R
+  I -- fail --> B["restore the aside, then FATAL + exit 1"]
 ```
 
 **Channel/version selection** (decision 1):
@@ -323,11 +341,20 @@ flowchart TD
   **only when the knob is set**. When the knob is absent the container falls back
   to the image's baked default, so `cco build --claude-version X` re-pins a
   knob-less install while an explicit knob outranks the build default.
-- **Re-pin** (decision 2): the entrypoint persists a marker
-  (`.local/bin/.cco-claude-channel`) of the last-installed request and reinstalls
-  when the binary is absent **or** the marker differs from `CLAUDE_CODE_VERSION`.
-  A bare channel string (`latest`) is not comparable to `claude --version`, so the
-  marker compare avoids reinstalling on every start.
+- **Re-pin** (decision 2, amended by [ADR-0039](../decisions/0039-native-claude-install.md)
+  Amendment A1): the entrypoint persists a **set** of markers — one file per request
+  under `.local/bin/.cco-claude-req/` — and reinstalls when the launcher is absent
+  **or** no marker exists **for this request**. A bare channel string (`latest`) is not
+  comparable to `claude --version`, so the compare is still against the **request**;
+  that half of decision 2 is unchanged.
+  ⚠ It used to be a **single** value, which two sessions asking for different things
+  flipped back and forth: `A → B → A` reinstalled three times, and would have gone on
+  forever. The set makes it **two** — one install per *distinct request*, then it stops.
+- **Serialisation** (Amendment A1): the whole decision is taken under a `mkdir`-based
+  mutex at `.local/bin/.cco-install.lock`, and **re-evaluated inside it** — a session
+  arriving mid-install waits, then finds the launcher present and installs nothing. The
+  launcher is **renamed aside**, never deleted, so a failed install leaves the previous
+  one in place instead of leaving the machine with none.
 
 **Cache lifecycle**:
 

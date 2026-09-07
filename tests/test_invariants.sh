@@ -2481,3 +2481,315 @@ test_invariant_workspace_scan_uses_existence_probe() {
         return 1
     }
 }
+
+# ── INV-LI: the launcher-identity environment is DIAGNOSTIC-ONLY ──────
+#
+# Design: environment/design/session-execution-identity.md §ID-3, contract row ID-3.
+#
+# `CCO_LAUNCHER_VERSION` / `CCO_LAUNCHER_PROVENANCE` travel in the per-container
+# environment, which is AGENT-FORGEABLE: an in-session agent can simply
+# `export CCO_LAUNCHER_VERSION=anything`, and ADR-0047's own threat model already
+# treats the container environment as mutable ("never argv/env, fail-closed"). So the
+# channel answers "which cco started me?" for a human reading a report, and no
+# ENFORCEMENT decision may consume it. Every gate in §PB and §LS runs host-side,
+# before the container exists, reading REPO_ROOT / _cco_install_provenance /
+# `docker image inspect` directly.
+#
+# ⚠ Why this MUST be a lint and cannot be a behavioural test: the gates all run before
+# there is a container to carry the variable, so a gate that read it would be reading
+# an unset name — indistinguishable, from the outside, from a gate that never looked.
+# There is no observation that separates the two. A static invariant is the only guard
+# available, which is exactly why the design pins it as one rather than as a convention.
+#
+# ── How it discriminates, on two independent axes ────────────────────
+#
+# 1. READ vs WRITE, by syntax. A read is a parameter EXPANSION — `$CCO_LAUNCHER_…` or
+#    `${CCO_LAUNCHER_…}`. The compose emitter WRITES the channel, and writing spells
+#    the name with no `$` in front of it:
+#        echo "      - CCO_LAUNCHER_VERSION=$(_cco_version)"
+#    so lib/cmd-start.sh — the file that creates the variable — stays silent here, and
+#    a gate in that same file that read it back would not.
+# 2. GATE vs REPORT, by file. lib/cmd-whoami.sh legitimately reads both variables: it
+#    is the REPORTING surface the channel exists for (§ID-2's "in-session read path"),
+#    it decides nothing, and refusing it would delete the feature. It is allowlisted by
+#    name — one declared exception, not a pattern, so a second reader has to be argued
+#    for rather than acquired by resembling the first.
+#
+# Subject: bin/cco + every lib/*.sh — the whole host-side surface `cco start` and
+# `cco build` can reach. Named by exclusion deliberately: an enumerated "call path"
+# is a lower bound that goes stale the first time a helper moves file.
+_invli_lint_prog() {
+    cat <<'AWK'
+{
+  line = $0
+  # A line that is ENTIRELY a comment is prose. This repo documents the defect it
+  # forbids constantly (the emitter's own comment quotes the forgery it warns about),
+  # and flagging the documentation as the defect teaches people to delete it.
+  if (line ~ /^[ \t]*#/) next
+  # A parameter expansion of the channel = a READ. `$CCO_LAUNCHER_X`, `${CCO_LAUNCHER_X}`,
+  # `${CCO_LAUNCHER_X:-}` all match; the bare name in an emitted string does not.
+  if (line ~ /\$[{]?CCO_LAUNCHER_/) print FILENAME "|" FNR "|LI1"
+  # LI2 — a compose ENVIRONMENT entry that interpolates REPO_ROOT. The entry shape is
+  # `- <IDENT>=`, which is what separates it from a VOLUME entry: a volume is
+  # `- /host/path:/container/path` or `- ${HOME}/…:…`, never `- NAME=`. That
+  # distinction is the whole point — mounts legitimately carry host paths, the
+  # environment must not. Both emission forms are covered: `echo "      - X=…"`
+  # (the dash follows the opening quote) and a `cat <<YAML` body line (the dash
+  # follows the start of the line).
+  entry = (line ~ /(^|")[ \t]*-[ \t]+[A-Za-z_][A-Za-z0-9_]*=/)
+  leak  = (line ~ /\$[{]?REPO_ROOT/)
+  if (entry && leak) print FILENAME "|" FNR "|LI2"
+}
+AWK
+}
+
+# How many compose ENVIRONMENT entries a file emits, of any kind. The vacuity guard
+# for LI2: an emitter that matches nothing is an emitter the arm cannot protect, and
+# silence over an empty set reads exactly like compliance.
+_invli_env_entry_count() {
+    grep -cE '(^|")[ \t]*-[ \t]+[A-Za-z_][A-Za-z0-9_]*=' "$1" 2>/dev/null || true
+}
+
+# How many compose ENVIRONMENT entries a file emits for the named channel variable,
+# and how many of those interpolate rather than freeze a literal.
+# Usage: _invli_emits_channel <file> <NAME>   → "<emitted> <interpolated>"
+#
+# It matches the WRITTEN form — `- NAME=` — which is exactly the form LI1 does not
+# flag (LI1 keys on a parameter EXPANSION, `$NAME`). The two arms are therefore
+# orthogonal by construction: neither shape can match the other's regex, so asserting
+# that the emitters WRITE the channel can never make LI1 start calling them readers.
+_invli_emits_channel() {
+    awk -v name="$2" '
+      # Prose, not an emission — the emitters document this channel at length.
+      /^[ \t]*#/ { next }
+      $0 ~ ("(^|\")[ \t]*-[ \t]+" name "=") {
+        n++
+        # The value must be INTERPOLATED. A frozen literal (`- NAME=0.6.0`) satisfies
+        # mere presence while reporting the version of whoever last edited the line —
+        # the same failure the Dockerfile LABEL test guards against, where a literal
+        # value would bake one build ref into every future image.
+        if ($0 ~ /=.*\$/) i++
+      }
+      END { print (n+0) " " (i+0) }
+    ' "$1" 2>/dev/null
+}
+
+# Echo the VIOLATING hits ("<basename>|<line>|<arm>") of ONE arm, found in the given
+# files. Empty output = clean. Usage: _invli_lint_violations LI1|LI2 <file> [<file>…]
+# The arm is a parameter because the two arms have different SUBJECTS: LI1 asks of the
+# whole host-side surface, LI2 only of the compose emitters.
+_invli_lint_violations() {
+    local want="$1"; shift
+    local f b prog hf ln arm
+    prog=$(_invli_lint_prog)
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        b=$(basename "$f")
+        # ALLOWLISTED, LI1 ONLY: the in-session reporting surface. It reads the channel
+        # to PRINT it (`launched by:` in whoami's Session block) and decides nothing.
+        # Scoped to the arm, so it can never quietly excuse a REPO_ROOT emission too.
+        [[ "$want" == "LI1" && "$b" == "cmd-whoami.sh" ]] && continue
+        while IFS='|' read -r hf ln arm; do
+            [[ -z "$hf" ]] && continue
+            [[ "$arm" == "$want" ]] || continue
+            printf '%s|%s|%s\n' "$b" "$ln" "$arm"
+        done < <(awk "$prog" "$f")
+    done
+}
+
+test_invariant_launcher_env_is_diagnostic_only() {
+    # 1. The live tree must be clean.
+    local v; v=$(_invli_lint_violations LI1 "$REPO_ROOT/bin/cco" "$REPO_ROOT/lib"/*.sh)
+    [[ -z "$v" ]] || { fail "INV-LI: a file on the cco start / cco build gate call path READS CCO_LAUNCHER_* (§ID-3). That channel is the container environment — agent-forgeable — so it is diagnostic-only and no enforcement decision may consume it; every gate reads REPO_ROOT / _cco_install_provenance / docker image inspect host-side instead:"$'\n'"$v"; return 1; }
+
+    # 1b. The subject must be non-empty, or the lint passes vacuously: with the
+    #     channel gone entirely (renamed, dropped) there is nothing to protect and
+    #     silence would read as compliance. Assert the WRITER still exists.
+    grep -qE '^[^#]*CCO_LAUNCHER_VERSION=' "$REPO_ROOT/lib/cmd-start.sh" \
+        || { fail "INV-LI has lost its subject: nothing emits CCO_LAUNCHER_VERSION into the compose any more, so this lint would pass vacuously"; return 1; }
+
+    # 2. Discrimination. A static invariant cannot "fail on a reverted tree", so it
+    #    must prove it catches the real shape: the launch classifier consulting the
+    #    channel instead of measuring host-side.
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    {
+        printf '_invli_probe_gate() {\n'
+        printf '    [[ "${CCO_LAUNCHER_VERSION:-}" == "$(_cco_version)" ]] || die "image is stale"\n'
+        printf '}\n'
+        printf '_invli_probe_bare() {\n'
+        printf '    local p=$CCO_LAUNCHER_PROVENANCE\n'
+        printf '    [[ "$p" == npm ]] && return 1\n'
+        printf '}\n'
+    } > "$tmp/cmd-start.sh"
+    local planted; planted=$(_invli_lint_violations LI1 "$tmp/cmd-start.sh")
+    [[ "$planted" == *"cmd-start.sh|2|LI1"* ]] \
+        || { fail "INV-LI does NOT discriminate: a planted gate reading \${CCO_LAUNCHER_VERSION:-} went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+    [[ "$planted" == *"cmd-start.sh|5|LI1"* ]] \
+        || { fail "INV-LI does NOT discriminate: a planted bare \$CCO_LAUNCHER_PROVENANCE read went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+
+    # 3. Over-reach: the declared-legitimate shapes must stay silent, or the lint
+    #    pushes its own exceptions into the code it protects.
+    rm -f "$tmp"/*.sh
+    {
+        printf '_invli_legit_emit() {\n'
+        printf '    echo "      - CCO_LAUNCHER_VERSION=$(_cco_version)"\n'
+        printf '    echo "      - CCO_LAUNCHER_PROVENANCE=$(_cco_install_provenance)"\n'
+        printf '}\n'
+        printf '# 🔴 ID-3: an agent can `export $CCO_LAUNCHER_VERSION=anything` — prose, not a read.\n'
+    } > "$tmp/cmd-start.sh"
+    # The reporting surface, under its real name: the same read, legitimately placed.
+    printf '_invli_legit_report() {\n    local _lv="${CCO_LAUNCHER_VERSION:-}"\n    printf "  launched by:  %%s\\n" "${_lv:-unknown}"\n}\n' > "$tmp/cmd-whoami.sh"
+    local overreach; overreach=$(_invli_lint_violations LI1 "$tmp/cmd-start.sh" "$tmp/cmd-whoami.sh")
+    [[ -z "$overreach" ]] \
+        || { fail "INV-LI over-reaches: a declared-legitimate shape (the compose emitter WRITING the channel, prose in a comment, or the allowlisted whoami reporting surface) was flagged:"$'\n'"$overreach"; return 1; }
+    return 0
+}
+
+# ── INV-LI arm 2: no compose ENVIRONMENT entry carries $REPO_ROOT ─────
+#
+# Design: §ID-2 ("REPO_ROOT is never emitted") + roadmap U1.5, which specifies this
+# as a lint. `REPO_ROOT` is a HOST path, and a host path in the container environment
+# is ADR-0059 D6's concern. Its home is the running-registry marker instead, behind
+# the ADR-0047 privilege boundary — tests/test_running_registry.sh asserts that end.
+#
+# ⚠ Why a STATIC arm exists beside the behavioural test. `cco start --dry-run` is
+# driven by tests/test_start_dry_run.sh, which reads the generated compose and is the
+# stronger instrument for what it covers. But `cco new` has its OWN, COMPLETE compose
+# emitter (lib/cmd-new.sh) that no dry-run drives: the behavioural test's blind spot
+# is not a flag it fails to set, it is AN ENTIRE SECOND VERB. Same class as the
+# design's own corrected first draft (§7 rows CS-1b / CS-6e): a guard placed on one
+# of two arms is an absent guard on the other. Both emitters are the subject here,
+# and the discrimination below is proven in `cmd-new.sh` SPECIFICALLY — a lint proven
+# only where it was written is the very defect it is here to prevent.
+#
+# What separates a leak from a legitimate line is the ENTRY SHAPE, not the path:
+# `- <IDENT>=` is an environment entry, `- /host/path:/container/path` is a volume.
+# Volumes are how host paths are SUPPOSED to reach a container; the environment is not.
+test_invariant_launcher_env_never_carries_repo_root() {
+    local start_f="$REPO_ROOT/lib/cmd-start.sh" new_f="$REPO_ROOT/lib/cmd-new.sh"
+
+    # 1. Both emitters must be clean.
+    local v; v=$(_invli_lint_violations LI2 "$start_f" "$new_f")
+    [[ -z "$v" ]] || { fail "INV-LI/LI2: a compose environment entry interpolates REPO_ROOT (§ID-2). A host path in the container environment is ADR-0059 D6's concern; the marker behind the ADR-0047 boundary is where it belongs. A host path reaches a container through a VOLUME, never through the environment:"$'\n'"$v"; return 1; }
+
+    # 1b. Vacuity guard: an emitter matching no environment entry at all is an emitter
+    #     this arm cannot protect, and an empty set is silent in exactly the way a
+    #     clean one is. Assert each emitter is actually SEEN before trusting its
+    #     silence — this is what catches the emitter being restructured out of reach.
+    local n_start n_new
+    n_start=$(_invli_env_entry_count "$start_f")
+    n_new=$(_invli_env_entry_count "$new_f")
+    [[ "${n_start:-0}" -gt 0 ]] \
+        || { fail "INV-LI/LI2 would pass VACUOUSLY: no compose environment entry recognised in lib/cmd-start.sh — the arm has lost its subject, not found it clean"; return 1; }
+    [[ "${n_new:-0}" -gt 0 ]] \
+        || { fail "INV-LI/LI2 would pass VACUOUSLY: no compose environment entry recognised in lib/cmd-new.sh — the second emitter, the one this arm exists for, is not being read at all"; return 1; }
+
+    # 2. Discrimination, PER EMITTER. Planted in both files, and asserted in both, so
+    #    the arm is never proven on one of the two it claims to cover.
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    # cmd-start's shape: a dynamic `echo` of a single entry.
+    printf '_invli_probe_start() {\n    echo "      - CCO_LAUNCHER_REPO_ROOT=$REPO_ROOT"\n}\n' \
+        > "$tmp/cmd-start.sh"
+    # cmd-new's shape: an entry inside a `cat <<YAML` heredoc body — a different
+    # emission form, which is why it is planted in its own form and not copied.
+    printf '_invli_probe_new() {\n    cat <<YAML\n    environment:\n      - CCO_HOST_ROOT=${REPO_ROOT}\nYAML\n}\n' \
+        > "$tmp/cmd-new.sh"
+    local planted; planted=$(_invli_lint_violations LI2 "$tmp/cmd-start.sh" "$tmp/cmd-new.sh")
+    [[ "$planted" == *"cmd-start.sh|2|LI2"* ]] \
+        || { fail "INV-LI/LI2 does NOT discriminate in cmd-start.sh: a planted echo of an environment entry carrying \$REPO_ROOT went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+    [[ "$planted" == *"cmd-new.sh|4|LI2"* ]] \
+        || { fail "INV-LI/LI2 does NOT discriminate in cmd-new.sh: a planted heredoc environment entry carrying \${REPO_ROOT} went uncaught — cco new's own emitter is the reason this arm exists, and a lint blind to it measures nothing there:"$'\n'"${planted:-<no hits>}"; return 1; }
+    # 3. Over-reach: the declared-legitimate shapes must stay silent.
+    rm -f "$tmp"/*.sh
+    {
+        # A VOLUME carrying a host path — how a host path is supposed to travel.
+        printf '_invli_legit_volume() {\n    echo "      - ${REPO_ROOT}/docs:/workspace/cco-docs:ro"\n}\n'
+        # An environment entry with no host path in it.
+        printf '_invli_legit_env() {\n    echo "      - CCO_LAUNCHER_VERSION=$(_cco_version)"\n}\n'
+        # REPO_ROOT used away from any entry — the overwhelming majority of its uses.
+        printf '_invli_legit_use() {\n    local d="$REPO_ROOT/internal/tutorial"\n    sed -e "s|{{CCO_REPO_ROOT}}|$REPO_ROOT|g" "$d/x" > "$d/y"\n}\n'
+        # Prose quoting the defect this arm forbids.
+        printf '# 🔴 REPO_ROOT is NOT emitted: `- CCO_LAUNCHER_REPO_ROOT=$REPO_ROOT` is the leak.\n'
+    } > "$tmp/cmd-start.sh"
+    local overreach; overreach=$(_invli_lint_violations LI2 "$tmp/cmd-start.sh")
+    [[ -z "$overreach" ]] \
+        || { fail "INV-LI/LI2 over-reaches: a declared-legitimate shape (a VOLUME carrying a host path, a host-path-free environment entry, an ordinary REPO_ROOT use, or prose in a comment) was flagged:"$'\n'"$overreach"; return 1; }
+    return 0
+}
+
+# ── INV-LI arm 3: EVERY compose emitter writes the launcher identity ──
+#
+# Design: §ID-2 (the in-session read path) + §7 row LS-7's shape, applied to ID-2.
+# The positive twin of LI2: LI2 says no emitter may write REPO_ROOT, this says every
+# emitter MUST write `CCO_LAUNCHER_VERSION` and `CCO_LAUNCHER_PROVENANCE`.
+#
+# ⚠ Why a lint, and not a dry-run assertion — the question the next reader will ask.
+# `cco start` has `--dry-run --dump`, and tests/test_start_dry_run.sh uses it to read
+# the real generated compose; that is the better instrument and it stays the one that
+# pins cmd-start's VALUES. But **there is no `cco new --dry-run`** — verified, not
+# assumed: lib/cmd-new.sh parses no such flag and writes its compose straight into the
+# session tmpdir before running it. So no execution can observe that emitter's output
+# without starting a container. A lint is not the cheap option here; it is the only
+# instrument that reaches the second emitter at all.
+#
+# That gap is not hypothetical. It was MEASURED: a REPO_ROOT leak planted in
+# cmd-new.sh's emitter left test_start_dry_run's ID-2 assertions green, because that
+# test drives `cco start` and the leak was in the other verb. Same blind spot, same
+# two files, so the same instrument covers both directions.
+#
+# Per-emitter and per-variable: "one of the two emits it" must not pass. A session
+# started by `cco new` that cannot say which cco launched it is `cco whoami` reporting
+# `launched by: unknown` on one verb and the truth on the other — §7's LS-7 shape
+# ("the twin verb keeps the defect") on the ID-2 row.
+#
+# ⚠ Orthogonal to LI1 by construction. LI1 flags a parameter EXPANSION (`$NAME`);
+# this arm matches the WRITTEN entry (`- NAME=`). Neither shape satisfies the other's
+# regex, so requiring the emitters to write the channel can never make LI1 start
+# reporting them as readers — LI1's own live-tree, discrimination and over-reach parts
+# run unchanged beside this one and are what confirm it.
+test_invariant_launcher_env_emitted_by_every_emitter() {
+    local f name counts emitted interp bad=""
+    for f in "$REPO_ROOT/lib/cmd-start.sh" "$REPO_ROOT/lib/cmd-new.sh"; do
+        [[ -f "$f" ]] \
+            || { fail "INV-LI/LI3: a declared compose emitter is missing: $f"; return 1; }
+        for name in CCO_LAUNCHER_VERSION CCO_LAUNCHER_PROVENANCE; do
+            counts=$(_invli_emits_channel "$f" "$name")
+            emitted=${counts%% *}; interp=${counts##* }
+            # Reported per file AND per variable, accumulated rather than returned at
+            # the first miss: the evidence wanted is which emitters carry the channel
+            # and which do not, not merely that one of them does not.
+            [[ "${emitted:-0}" -gt 0 ]] \
+                || bad="${bad}${bad:+$'\n'}  $(basename "$f"): emits no compose environment entry for $name"
+            # Presence is not enough — the value must be interpolated. A frozen
+            # literal reports the version of whoever last edited the line, forever.
+            [[ "${emitted:-0}" -eq 0 || "${interp:-0}" -gt 0 ]] \
+                || bad="${bad}${bad:+$'\n'}  $(basename "$f"): $name is emitted with a FROZEN LITERAL value, not the single producer's answer"
+        done
+    done
+    [[ -z "$bad" ]] || { fail "INV-LI/LI3: an emitter does not write the launcher identity (§ID-2). Every compose emitter must, or a session started by that verb cannot say which cco launched it — 'cco whoami' reports 'launched by: unknown' on one verb and the truth on the other (§7's LS-7 shape on the ID-2 row). There is no 'cco new --dry-run', so no behavioural test reaches the second emitter:"$'\n'"$bad"; return 1; }
+
+    # Discrimination. A positive lint that has never been shown to fail is
+    # indistinguishable from `true`, so the two failing shapes are planted here: an
+    # emitter missing the entry, and an emitter freezing it to a literal.
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    printf '_probe() {\n    echo "      - CCO_LAUNCHER_PROVENANCE=$(_cco_install_provenance)"\n}\n' \
+        > "$tmp/absent.sh"
+    counts=$(_invli_emits_channel "$tmp/absent.sh" CCO_LAUNCHER_VERSION)
+    [[ "${counts%% *}" -eq 0 ]] \
+        || { fail "INV-LI/LI3 does NOT discriminate: an emitter with no CCO_LAUNCHER_VERSION entry was counted as emitting one (got '$counts')"; return 1; }
+
+    printf '_probe() {\n    echo "      - CCO_LAUNCHER_VERSION=0.6.0"\n}\n' > "$tmp/frozen.sh"
+    counts=$(_invli_emits_channel "$tmp/frozen.sh" CCO_LAUNCHER_VERSION)
+    [[ "${counts%% *}" -eq 1 && "${counts##* }" -eq 0 ]] \
+        || { fail "INV-LI/LI3 does NOT discriminate: a FROZEN literal value was counted as interpolated (expected '1 0', got '$counts')"; return 1; }
+
+    # Over-reach: prose naming the channel is not an emission, and a READ is not one
+    # either — the shape LI1 owns must stay invisible to this arm, or the two arms
+    # would each excuse what the other forbids.
+    printf '# an agent can export CCO_LAUNCHER_VERSION=anything — prose, not an entry.\n_probe() {\n    local _lv="${CCO_LAUNCHER_VERSION:-}"\n}\n' \
+        > "$tmp/prose.sh"
+    counts=$(_invli_emits_channel "$tmp/prose.sh" CCO_LAUNCHER_VERSION)
+    [[ "${counts%% *}" -eq 0 ]] \
+        || { fail "INV-LI/LI3 over-reaches: a comment naming the channel, or a READ of it, was counted as an emission (got '$counts')"; return 1; }
+    return 0
+}

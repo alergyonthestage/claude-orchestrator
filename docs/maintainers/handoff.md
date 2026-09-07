@@ -1,175 +1,149 @@
-# Handoff — 2026-09-06 · The design is APPROVED and MERGED. The next unit is the PLAN, on U1.
+# Handoff — 2026-09-07 · U1 is BUILT AND TESTED on a branch. The open gate is the MERGE.
 
 > **Ephemeral.** The previous handoff was deleted before this was written. It links **out** to the
-> roadmap, ADRs, design and analyses — nothing links back to it.
+> roadmap, ADRs and design — nothing links back to it.
 >
 > Written for a session that remembers **nothing** of the one that produced it. Everything below is
 > either measured and cited, or named as unmeasured.
 
 ## Where we are
 
-**Phase: leaving Design, entering Plan.** The analysis line closed on 2026-09-04; the one design it
-called for was written, verified against the code, approved, and **merged into `develop`** on
-2026-09-06. Eleven decisions are ruled. **Nothing is implemented** — not one line of code changed.
+**Phase: Implementation, finished for U1; the next transition is the merge.** The plan for U1 was
+written and approved on 2026-09-06; U1 was implemented, tested and documented on 2026-09-06/07.
+Eleven commits sit on `fix/environment/session-execution-identity-u1`, **unmerged**. U2 is still unplanned.
 
 ```mermaid
 flowchart TB
-    AN["analysis + sub-analysis<br/>✅ APPROVED, 9 gates ruled"] --> DS
-    DS["design · session execution identity<br/>✅ APPROVED + MERGED (3eeb409)<br/>GC-5 ruled here, +2 gate rulings"] --> U1
-    DS --> U2
-    U1["🔴 U1 · steps 1-4 · THE DEFECTS<br/>FI-89 record · P0 announce · SH-1/SH-2<br/>two LIVE breakages"] --> U2
-    U2["U2 · steps 5-13 · THE POLICY<br/>cco.version label · reader · §LS · §PB · §CS · docs+ADRs"]
-    U1 -.->|"launching /plan on U1 = PHASE GATE"| G(("🔴 GATE"))
+    DS["design · session execution identity<br/>✅ APPROVED + MERGED (3eeb409)"] --> P
+    P["✅ /plan on U1 — roadmap entry written,<br/>4 decisions ruled"] --> U1
+    U1["✅ U1 · steps 1-4 BUILT + TESTED + REVIEWED<br/>suite green, docs + 2 ADRs"] --> G
+    G(("🔴 GATE · the merge")) --> U2
+    U2["U2 · steps 5-13 · THE POLICY<br/>cco.version label · reader · §LS · §PB · §CS"]
+    U1 -.->|"baked ⇒ inert until a host cco build"| HV["🔴 U1.12 · host verification"]
 ```
 
-### State, measured 2026-09-06
+### State, measured 2026-09-07
 
 | Claim | Measured |
 |---|---|
-| Branch / tree | on **`develop`**, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
-| ✅ **The unit branch IS merged** | `git merge-base --is-ancestor feat/environment/session-execution-identity develop` → **true**. Merge commit **`3eeb409`**, `--no-ff` per the repo's convention (`ff32d88`, `f44a747` are merge commits even where ff was possible). Documentation only: 6 files, +2638/−106 |
-| 🔴 **`develop` is ahead of `origin/develop`; the push is a HOST step** | **detected, not assumed** (`rules/git-practices.md`): SSH remote, `credential.helper` **NONE**, `GITHUB_TOKEN`/`GH_TOKEN` **unset**, `gh` **not logged in**, **`~/.ssh` empty**. ⚠ **No count is written here** — `git rev-list --count origin/develop..develop` is the answer; a count is invalidated by the commit that states it |
-| ✅ **No rebuild is owed** | measured with **GC-3's own predicate**, on this tree: label `cco.build-ref: develop@930918c`; `git diff --name-only 930918c..HEAD` → **6 paths, all under `docs/maintainers/`**, zero baked paths. ⭐ §6.2's *currently specified* predicate (ref equality) would have cried "stale" on the very tree that defines the correct one — this is the design's own worked example LS-4a, running on itself |
-| Suite | **not run** — this session changed documentation only. Baseline on `develop` was 1837/7/1844 with the `Results:` line present |
-| Branch cleanup | `feat/environment/session-execution-identity` **deleted** after this handoff was committed (`git branch -d`, per `rules/git-practices.md`) |
+| Branch / tree | on **`fix/environment/session-execution-identity-u1`**, working tree **clean**. ⚠ Host and container share one tree — `git branch --show-current` before any write |
+| 🔴 **U1 is NOT merged** | `git merge-base --is-ancestor HEAD develop` is **false**. This is the open gate. ⚠ **No commit count is written here** — `git rev-list --count develop..HEAD`; the previous one was invalidated by the commit that stated it |
+| ✅ **`develop` is LEVEL with `origin/develop`** | `origin/develop` == `develop` == `109d04a`, **0 ahead, 0 behind**. ⭐ The long-standing *"the push is a host step"* gate is **CLOSED** — the host pushed **during** this session, which is exactly the shared-working-tree hazard the roadmap warns about. **Re-measure; never inherit a gate** |
+| ✅ Suite | **1851 passed / 7 failed / 1858**, measured on the branch tip, against a `develop` baseline of **1837 / 7 / 1844** taken the same day in a throwaway worktree. **+14 total, +14 passed, failures unchanged at 7** and verified **name for name** (6 `test_as_*` + `test_paths_symlink_safe_tool_root`). The delta closes exactly: 4 SH · 2 ID-1 · 2 ID-2 · 3 lints · 1 P0 · 2 on the reclaim branch |
+| ⚠ **A rebuild IS owed before any acceptance** | `config/entrypoint.sh` is **baked**. Every part of §SH is inert until a host `cco build` |
 
 ## Gates still open
 
 | Gate | What unblocks it |
 |---|---|
-| 🔴 **launching `/plan` on U1** | **the phase-transition gate.** U1 = design steps **1-4**: the launcher-identity record (FI-89), the `cco build` announcement (P0), and the entrypoint repair (SH-1 + SH-2). [design §10](environment/design/session-execution-identity.md) · [roadmap](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis) |
-| 🔴 **push `develop`** | **host only** — measured above. `git push origin develop` from the Mac. ⚠ It is **not** a precondition of anything in-session |
-| 🔴 **the five ADRs the design triggers** | named with object and home in [design §11](environment/design/session-execution-identity.md): **ADR-0060 A7** · **ADR-0059 A3** · **new `environment/decisions/0061-harness-update-orchestration.md`** · **ADR-0039 A1** · **ADR-0045 amendment** (GC-5's home). Written at Plan/Implement, **not before** — their object is the policy the design specifies |
-| 🔴 **the CT list — a contribution, never a certification** | GC-1(A) needs the named legitimate cross-testing workflows: **CT1–CT6 are candidates derived from the repo**; the maintainer corrects and extends them. ⚠ **Does not block anything** — GC-1(A) keys on `_cco_install_provenance`, not on a list. See [analysis §Combination table](environment/analysis/session-execution-identity.md) |
-| 🔴 **2 decisions the lead declined to rule (wave 1)** | the fan-out guard **superset**, and the **two rename guard placements** — both user-perceivable, both wave-2 material. Detail in *Context* |
-| 📝 **HV-1 — the pivot, host-only** | whether a `claude` process **ever** re-execs inside a live container. ⭐ The design **bounds the re-read**: [§9](environment/design/session-execution-identity.md) names the exactly four parts that would be **re-read, not applied**, and states what needs no re-reading and why |
-| 📝 **HV-2 · HV-3 · HV-5 · HV-6 · HV-7** and the parent's **H1 · H2 · H3 · H5 · H6 · H7 · H8** | ⚠ **read the naming warning in *Context*** — `H<n>` means different things in the two analyses. Design §9 maps each verification to the rule that leans on it; none blocks |
-| 📝 **host: the wave-2 refusal wording** | *"not implemented yet"*, never *"unknown command"* — **unverifiable in-container**: the operator shim answers `cco dev <sub>` with the host-only refusal first, for an invented subcommand too (measured) |
-| 📝 **the doc-anchor convention** | headings carrying mutable status break their own anchors. ⭐ **Applied but not decided** — the roadmap heading deliberately carries no status suffix. Making it a convention (explicit anchors, or a suite lint) is the maintainer's |
-| **the file-overlay branch** | `feat/claude-view-file-overlays` — **rares' work, a unit to verify, not a branch to sweep**. ⚠ **out of every cleanup sweep**, local and remote. Confirmed 2026-09-06 as the only unmerged local branch; left untouched |
+| 🔴 **Merge U1 into `develop`** | **the human review point** (`rules/git-practices.md`). Suite green, and `/review-implementation` ran 2026-09-07: **clean on the code**, one documentary defect found and corrected on the branch (`9873c3a`). Nothing in-session blocks it |
+| 🔴 **U1.12 — the host verification (SH-1b)** | two real terminals: one re-pins Claude Code while the other starts inside the window. The second must **start**, and at no sampled instant may `bin/claude` be absent to it. ⚠ Needs a host `cco build` first. **No in-container test can stand in for it** — the sandbox proxy catches a missing re-check but cannot observe a transient `ENOENT` |
+| 🔴 **`/plan` on U2** | design steps **5-13**: the `cco.version` label, the shared reader/classifier, §LS, §PB, §CS and the docs. [design §10](environment/design/session-execution-identity.md) |
+| 🔴 **The three ADRs U2 owes** | **ADR-0060 A7** · **ADR-0059 A3** · new `environment/decisions/0061-harness-update-orchestration.md`. ⚠ U1's two are **written**: [ADR-0039 A1](environment/decisions/0039-native-claude-install.md) and [ADR-0045 A1](environment/decisions/0045-session-running-registry.md) |
+| 📝 **HV-1 — the pivot, host-only** | whether a `claude` process **ever** re-execs inside a live container. If ever positive, GC-4b(C) and alternative H2 return and the recommendation is **re-read, not applied** |
+| 📝 **HV-2 · HV-3 · HV-5 · HV-6 · HV-7** and the parent's **H1 · H2 · H3 · H5 · H6 · H7 · H8** | ⚠ **`H<n>` means different things in the two analyses** — see *Context*. None blocks |
+| 📝 **The CT list** | GC-1(A) wants the named legitimate cross-testing workflows; CT1–CT6 are candidates derived from the repo. **Blocks nothing** |
+| 📝 **2 decisions the lead declined to rule (wave 1)** | the fan-out guard **superset**, and the **two rename guard placements** — both user-perceivable, both wave-2 material |
+| 📝 **the doc-anchor convention** | now recorded as item **8** under *Open decisions for the maintainer* in the roadmap, promoted out of the previous ephemeral handoff so consuming it cannot lose it |
 | 📝 **the `_secret_scan_staged` pipefail contract** | raised by A2's review, **still never ruled** |
-| **A1's roadmap entry → [roadmap-history.md](roadmap-history.md)** | ~450 lines of a closed unit; its branch is gone, so the automatic trigger can never fire again — it needs a decision, not a trigger. ⚠ **See *Context* — this pattern just recurred** |
-| **[A9](roadmap.md) · [A2](roadmap.md) · [A3](roadmap.md) · [A6](roadmap.md) · [A7](roadmap.md) · [A12](roadmap.md)** · FI-58 leftovers · [FI-72](improvements.md) · FI-73 · FI-74 · FI-76 · FI-78 · FI-81 · FI-82 · FI-83 · FI-84 | the rest of Block A |
+| **the file-overlay branch** | `feat/claude-view-file-overlays` — **rares' work, a unit to verify, not a branch to sweep**. Confirmed 2026-09-07 as the only other local branch; left untouched |
+| **A1's roadmap entry → [roadmap-history.md](roadmap-history.md)** | ~450 lines of a closed unit whose branch is gone, so the automatic trigger can never fire. It needs a **decision**, not a trigger. ⚠ *Before wave 2* now has the same problem |
+| **[A9](roadmap.md) · [A2](roadmap.md) · [A3](roadmap.md) · [A6](roadmap.md) · [A7](roadmap.md) · [A12](roadmap.md)** · FI-58 leftovers · [FI-72](improvements.md) … FI-84 | the rest of Block A |
 
 ## How to resume
 
-1. `git branch --show-current` — expect **`develop`**; host and container share one working tree.
-2. **Read the design, not the analyses**, to find out what to build:
-   [`environment/design/session-execution-identity.md`](environment/design/session-execution-identity.md).
-   Start at **§ Criteria** (the two rulings that shaped it), then **§10 Implementation steps** (the
-   U1/U2 split), then **§7** (the per-rule discrimination contract — this is what the tester derives
-   from). The analyses are for *why an option was rejected*, not for what to build.
-3. **`/plan` on U1 only.** U1 is steps 1-4 and is mergeable and verifiable **without any part of the
-   policy existing**. Do not fold U2 into it.
-4. **Do not re-sequence A10.2 wave 2's other five items.** This design replaces §6.2's slot; the rest
-   is unaffected.
-5. ⚠ **Do NOT read `engineering/analysis/dev-execution-mode-decisions.md` to find out what to build.**
+1. `git branch --show-current` — expect **`fix/environment/session-execution-identity-u1`**.
+2. **Re-run the suite** (`bin/test`) and compare against **1837 / 7 / 1844** — the branch measured
+   **1851 / 7 / 1858**. Do not trust the figure in this document; the point of a baseline is that it
+   is re-measurable, and a number written down is only ever a claim about the past.
+   ⚠ `bin/test --file <name>.sh` runs **zero** tests and still prints a green `Results:` line. The
+   correct form omits `.sh`.
+3. **Merge U1** if the figure holds — that is the open gate, and it is the maintainer's call.
+4. Then `cco build` on the **host**, and run **U1.12**. Until that build, none of §SH is live: a
+   session still runs the old entrypoint.
+5. **Then `/plan` on U2**, from [design §10](environment/design/session-execution-identity.md) steps
+   5-13. Do **not** re-sequence A10.2 wave 2's other five items.
+6. ⚠ **Do NOT read `engineering/analysis/dev-execution-mode-decisions.md` to find out what to build.**
    It is **historical** — read it only to see *why* an alternative was rejected.
 
 ## Tasks
 
 The [roadmap](roadmap.md) is the single source of truth for status; this list points at it.
 
-- [ ] 🔴 **`/plan` on U1** (phase gate) — design steps 1-4, [roadmap](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)
-- [ ] 🔴 **Implement U1**, with tests by an independent role derived from [design §7](environment/design/session-execution-identity.md). Each guard shown to **fail when neutralised** before its pass is believed
-- [ ] 🔴 **`git push origin develop`** (**host**)
-- [ ] 🔴 **Write the five ADRs** — named in [design §11](environment/design/session-execution-identity.md); at Plan/Implement, not before
-- [ ] 🔴 **Get the CT list corrected and extended** by the maintainer — GC-1(A)'s contribution, blocks nothing
-- [ ] 🔴 **Rule the two wave-1 decisions** (fan-out superset · rename guard placement) — see *Context*
-- [ ] ▶ **Plan and implement U2** — design steps 5-13
-- [ ] 📝 **Run HV-1** (host) — the pivot; and HV-2/3/5/6/7 when convenient. [Design §9](environment/design/session-execution-identity.md) says what each one would change
-- [ ] 📝 **Host: verify the wave-2 refusal wording**
-- [ ] 📝 **Decide the doc-anchor convention** — and consider a suite lint for internal anchors. ⚠ If built, it **must skip code spans**: a throwaway linter flagged a document for the anchor syntax quoted inside backticks. Same class as INV-CCOSPEC's Rule B
-- [ ] ▶ **A10.2 wave 2's other five items** — `cco dev seed|reset|list|config|project` · `clean` scoping + `--images` · fixtures · `project.dev.yml`. **§6.2's slot is this design's**
-- [ ] **Living docs for A10.2** — `docs/users/reference/cli.md` §3.34, `changelog.yml`, **rewrite `CONTRIBUTING.md`'s dev section**, and **a "dev vs distributed" explanation**. ⭐ A maintainer ruling, not optional polish
-- [ ] **Fix the test-file env leak** — `tests/test_dev_mode.sh` and `tests/test_dev_sandbox.sh` unset `CCO_DEV_SANDBOX_ROOT` but **not** `CCO_DEV_ROOT`
-- [ ] **Cover the two untested guarded writers** — `cco project import` and `cco repo rename`, named in design §5.2's table and driven by **no test**
+- [ ] 🔴 **Merge U1 into `develop`** (human gate), then delete the branch with `git branch -d`
+- [ ] 🔴 **Host: `cco build`**, then **run U1.12** (SH-1b, two terminals) — *U1.12*
+- [ ] 🔴 **`/plan` on U2**, design steps 5-13
+- [ ] 🔴 **Write U2's three ADRs** — at Plan/Implement, not before
+- [ ] 📝 **Run HV-1** (host) — the pivot; HV-2/3/5/6/7 when convenient
+- [ ] 📝 **Host: verify the wave-2 refusal wording** — *"not implemented yet"*, never *"unknown command"*; unverifiable in-container
+- [ ] 🔴 **Get the CT list corrected and extended** by the maintainer — blocks nothing
+- [ ] 🔴 **Rule the two wave-1 decisions** (fan-out superset · rename guard placement)
+- [ ] 📝 **Decide the doc-anchor convention** — roadmap *Open decisions*, item 8
+- [ ] ▶ **A10.2 wave 2's other five items** — `cco dev seed|reset|list|config|project` · `clean` scoping + `--images` · fixtures · `project.dev.yml`
+- [ ] **Living docs for A10.2** — `cli.md` §3.34, `changelog.yml`, **rewrite `CONTRIBUTING.md`'s dev section**, and **a "dev vs distributed" explanation**. A maintainer ruling, not optional polish
+- [ ] **Fix the test-file env leak** — `tests/test_dev_mode.sh` / `test_dev_sandbox.sh` unset `CCO_DEV_SANDBOX_ROOT` but **not** `CCO_DEV_ROOT`
+- [ ] **Cover the two untested guarded writers** — `cco project import` and `cco repo rename`
 - [ ] **Finish the bash 3.2 cover** — 5 of 14 files. ⚠ One file per invocation: `bash -n` reads only the **first** file argument
-- [ ] **Tighten INV-CCOSPEC's Rule B** — it keys on the token `git ` and fires on the *prose* of a message containing `$_PROJECT_SPEC`
+- [ ] **Tighten INV-CCOSPEC's Rule B** — it fires on the *prose* of a message containing `$_PROJECT_SPEC`
 - [ ] **The file-overlay branch** — verify rares' analysis and design, then integrate or correct
-- [ ] **Decide**: move A1's ~450-line closed entry into [roadmap-history.md](roadmap-history.md)
+- [ ] **Decide**: move A1's and *Before wave 2*'s closed sections into [roadmap-history.md](roadmap-history.md)
 - [ ] **Rule the `_secret_scan_staged` pipefail contract**
 - [ ] the rest of Block A
 
 ## Context
 
-### What this session decided, and where it lives
+### What U1 built, in one line each
 
-Four rulings, all recorded twice on purpose — the [roadmap](roadmap.md) for **status**, the
-[design](environment/design/session-execution-identity.md) for **rationale**. No ADR carries them yet;
-that is deliberate (see the gates table).
+Detail and commit ids are in the [roadmap](roadmap.md) entry; rationale is in the two ADRs. Not
+restated here.
 
-| Gate | Ruling, in one line |
-|---|---|
-| **C1 — GC-5** | **ABSORBED.** The design **rules GC-5** instead of leaving it to FI-89: the **running-registry marker** is the record, the **per-container environment** is the in-session read path — **diagnostic-only, never a gate input, never carrying `REPO_ROOT`** — and the **container label is declined**, with the one condition that would bring it back recorded. Home: an **ADR-0045 amendment**. FI-89 becomes **U1 steps 1-2** |
-| **C2 — acceptance** | **policy + a per-rule discrimination contract**: every rule names the observation a test makes *and* what must fail when the guard is neutralised (design §7, 38 rows) |
-| **Sequencing** | **SPLIT into U1 + U2.** U1 = steps 1-4, the measured defects; U2 = steps 5-13, the policy. U1 plans and merges alone because SH-1's ~30 s machine-wide ENOENT window and SH-2's livelock are **live breakages**, and the design itself says SH must not wait on a gate nor be traded against one |
-| **`~/.cco` "machine floor"** | **DEFAULT, not clamp.** A project or session may lift a machine `pinned`. The clamp was put and **not taken**: it needs an ordering over two positions of which neither is unambiguously safer (`pinned` protects peers, `follow` protects the security-fix stream ADR-0039 opted into), and it would break the precedence shape used everywhere else (ADR-0036 D3) |
+- **SH-1 / SH-2** — the shared Claude Code install is serialised by a `mkdir` mutex, the install
+  condition is **re-evaluated inside it**, the launcher is renamed aside instead of deleted, and the
+  request marker became a **set**. Both defects of [ADR-0039](environment/decisions/0039-native-claude-install.md) as written; recorded as its **Amendment A1**.
+- **P0** — `cco build` announces the tree it bakes.
+- **ID-1 … ID-3** — the running-registry marker records launcher identity, the container environment
+  is its diagnostic-only read path, `cco whoami` reports `launched by:`. Recorded as
+  [ADR-0045 A1](environment/decisions/0045-session-running-registry.md).
 
-### 🔴 Two things the design found that the analyses did not contain
+### 🔴 Four decisions were ruled during the build. Two were not in the plan.
 
-Both change *what gets built*, and both are the same shape: **an oracle that would have made a guard
-unreachable**.
+All four are in the roadmap entry with their reasoning. The two that matter for a future reader:
 
-1. **The image must gain a `cco.version` LABEL** (never a tag). An npm/brew `REPO_ROOT` **has no
-   `.git`**, so `_cco_build_ref` returns `unknown` and **GC-3's path-class diff is structurally
-   uncomputable for an end user**. Without a second field, GC-1(A)'s `die` tier could **never fire**.
-   ⇒ GC-1(A)'s two-tier structure is **mechanically necessary**, not a policy preference: two
-   audiences, two oracles, each the one that discriminates for its audience. ⚠ A **label**, never a
-   tag — `packaging-distribution.md` §4's orthogonality sentence and B1/B2's reserved
-   `:<package.version>` refinement are untouched.
-2. **`claude --version` is NOT an oracle for "which version is this session running".** It execs the
-   **symlink**, so it reports what is *installed*. Under divergence it answers the wrong question
-   while looking authoritative, and a guard built on it is **unreachable by construction**
-   (`installed == running` always). The design sources `running` from `/proc/<ancestor>/exe`.
+- **U1-D3 — `cco new` emits the launcher identity too.** `cco new` has its **own** compose emitter and
+  **no `--dry-run`**, so no behavioural test can reach it. Found twice independently and settled by
+  measurement: a `REPO_ROOT` leak planted in that emitter leaves the behavioural test **green**.
+- **U1-D4 — a lock held past the wait budget is reclaimed, not bypassed.** ⭐ **This reversed a
+  recommendation I had given the maintainer**, and only measurement separated the options. See below.
 
-### 🔴 A claim carried by BOTH analyses was measured FALSE
+### ⭐ The methodological finding worth more than the code
 
-*"`config/entrypoint.sh:334` is the only place cco execs `claude`"* — **there are two**: `:334`
-(`tmux new-session`, which runs tmux as a **child** and waits on its exit code — **not** an `exec`)
-and `:340` (`exec gosu claude claude …`). They are the two arms of one `if`/`else` opened at `:331`.
+**Two options can be indistinguishable on argument and separated only by measurement.** Asked to
+compare "proceed without the lock" against "reclaim it", I judged them near-equivalent on reasoning.
+Four *executed* concurrency scenarios showed one of them leaves a dead lock in place, so **every**
+later start pays the full 180 s budget and installs unprotected until the lock ages out at 300 s.
 
-The design's first draft placed **CS-1 and CS-6** *"before `:334`"*, which lands **inside the tmux
-arm** and would have made both guards unreachable on the other path. Corrected to `:331`, with two
-new discrimination rows (**CS-1b, CS-6e**) that assert **both** launch modes.
+⚠ **The error was the point of view**: I reasoned from the session that waits, while the cost was the
+**machine's**. When two options look equivalent, that is the signal a scenario is missing — not that
+the choice is free.
 
-⭐ **The multiplier, and why C2 exists**: *a test written for one mode passes either way.* Nothing
-would have failed. Same class as *"a named list is a lower bound"*, but on an `if` rather than a list.
+### 🔴 False-pass shapes this cycle produced, all of them green while measuring nothing
 
-### 🔴 The forked skill agent could NOT write its own artifact — THIRD occurrence
-
-`/design` runs forked; the agent reported *"I am running in read-only planning mode — no Write/Edit
-tool is present in my toolset"* and the **lead persisted the document from the returned text**. This
-happened twice with `/analyze` in the previous sessions.
-
-⇒ **Expect it and plan for it**: ask the forked agent to return the **full verbatim document**, never
-only a summary. ⚠ **And unescape**: the text arrives HTML-escaped (`&lt;` `&gt;` `&amp;`), so
-`sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'` **in that order** — `&amp;lt;` must survive as
-`&lt;`, which is the correct spelling of a literal `<` inside a **mermaid** node label.
-
-### 🔴 Two decisions the lead deliberately did NOT rule (wave 1, still open)
-
-- **The fan-out guard is a superset.** `_cco_dev_project_guard_fanout` guards the unit dir **and** the
-  members, over-covering `cco llms rename` (which touches only the primary `project.yml`). The
-  implementer's argument — *a guard that under-covers a fan-out is the failure that actually loses
-  work* — is sound, but the declared cost is a **refusal a user can hit** on a member repo the rename
-  would never have touched.
-- **The two rename guards sit in different places** — `pack rename` in Phase 0 (before the confirm),
-  `repo rename` after it. The lead's view is uniformity (*never ask someone to confirm an action you
-  are then going to refuse*); one line per file, user-perceivable.
-
-### Decisions already taken — do not re-open them
-
-1. **[ADR-0060 Amendment A6](engineering/decisions/0060-developer-execution-mode.md)** — dev mode
-   cannot bootstrap a machine. ⭐ The intuitive reading was **measured wrong**: the schema marker lives
-   in **STATE** (sandboxed) while the config it describes lives in **CONFIG** (shared).
-2. **`cco dev seed` on a populated dev root says so and does nothing** — exit 0 naming `cco dev
-   reset`, **no `--force`**. Design §8.1.
-3. **The documentation scope of A10.2 is widened** — see Tasks.
-4. **Wave 1 stands alone**: refusals name wave-2 verbs with *"not implemented yet"* rather than
-   *"unknown command"*. ⚠ Not verifiable in-container — see the gates table.
-5. **FI-86 proposal 1 is out of scope of the divergence policy, by ruling** — but it is **U1 step 3**,
-   so it is no longer a loose item.
+- **A guard placed outside a test harness's extraction window is executed by no test.** Proven by
+  counterfactual: with the mutex hoisted above the extraction anchor, **8 of 10 tests passed** — and
+  the two proving the live breakages were among the passes. If a harness *extracts* code, the
+  extraction window is itself something to assert.
+- **A key-presence assertion survives the mutation it appears to cover.**
+  `assert_file_contains "version="` stayed green while the field was `version=` **present-and-empty**,
+  which was exactly the defect. Only a **value** assertion discriminates.
+- **A negative control can itself be a false pass.** Checking that the bash 3.2 lint discriminated, I
+  fed it a broken file; docker refused the **mount**, not the parse, and the refusal read as success.
+  A negative control needs its **expected cause** checked, not only its exit code.
+- **A harness stub weaker than what it doubles makes assertions on it vacuous** — the `_log` stub was
+  ungated while the real one sits behind `CCO_DEBUG=1`.
+- **`bin/test --file <name>.sh` runs zero tests** and prints a green `Results:` line.
+- **In-session `docker run` returns the right rc with empty stdout** — `bash -n` on a broken file gives
+  rc 2 and no message. Trust the rc, never the text. And the docker proxy denies unprefixed container
+  names with **rc 125**, which is docker's, not the command's.
 
 ### 🔴 A NAMING COLLISION that will mislead the next session
 
@@ -178,66 +152,35 @@ The two analyses both use `H<n>`, for **different things**:
 | Document | `H1`…`H8` means | Host verifications are called |
 |---|---|---|
 | [session-execution-identity.md](environment/analysis/session-execution-identity.md) (parent) | **host verifications** | `H1`…`H8` |
-| [harness-update-orchestration.md](environment/analysis/harness-update-orchestration.md) (sub) | **alternatives** (H0 baseline … H8 protect-the-prune) | `HV-1`…`HV-7` |
+| [harness-update-orchestration.md](environment/analysis/harness-update-orchestration.md) (sub) | **alternatives** | `HV-1`…`HV-7` |
 
-⇒ *"H2"* means **a host verification about dangling images** in one document and **the per-session
-pinned install root** in the other. And the parent's **H4 ≡ the sub-analysis's HV-5**. **Always say
-which document before quoting an H-number.** The design's §5 opens by restating this, and namespaces
-its own rule IDs (`ID-`, `P0`, `PB-`, `LS-`, `CS-`, `SH-`) precisely to stay out of the collision.
-
-### A measurement was RETRACTED in the previous session — the class is still worth knowing
-
-*"The harness process restarted mid-session"* — recorded in [FI-88](improvements.md) **and** in the
-parent analysis — is a **`ps lstart` artifact**: an arithmetic reconstruction (`btime + starttime/HZ`)
-off by a constant **+3110 s on every PID**. ⭐ The clock-free oracle is the **difference** between two
-processes' `starttime` tick counts (field 22 of `/proc/<pid>/stat`): **45 ticks** where a re-exec
-52 minutes in would read ~311 000. ⚠ **The cause of the skew is NOT determined and must not be
-attributed.**
+⇒ *"H2"* means **a host verification about dangling images** in one and **the per-session pinned
+install root** in the other; the parent's **H4 ≡ the sub's HV-5**. **Always say which document.**
 
 ### Non-obvious mechanics the next session would otherwise rediscover
 
-- ⭐ **Line numbers in the analyses were stale and the design re-measured them**: the `cco build`
-  announcement is **`lib/cmd-build.sh:107`** (the analysis said `:106`) and the build call is
-  **`:163`** (it said `:172`); `Dockerfile` ARG/ENV is **`:88-89`** and `/opt/cco/BUILD` is **`:222`**.
-  ⇒ **re-measure a cited line before editing at it.**
-- 🔴 **`git merge -F -` does NOT read from stdin**, unlike `git commit -F -`: it fails with
-  `error: could not read file '-'`. Write the message to a file. ⚠ It failed **silently enough to
-  look done** — the shell reported the error but the subsequent `git log` showed the *old* tip. Verify
-  a merge with `git merge-base --is-ancestor <branch> develop`, never with the command's exit path.
-- ⚠ **`git` hits `dubious ownership` intermittently here, and the mechanism is now measured**: the
-  repo root **transiently stats as `0:0`** on this virtiofs mount (observed once; `1001:1001` twelve
-  times in a row), with the real uid 1001. `git status` returned rc `0,128,128,128,128` and then went
-  green. ⚠ **The cause of the flap is NOT determined.** `~/.gitconfig` is a **read-only** host mount,
-  so `git config --global` is not a route — use
+- ⚠ **The host can change this session's refs under it.** `develop` was **pushed by the host mid-session**;
+  a gate carried for weeks turned out to be closed. Re-measure refs, never inherit a gate.
+- ⚠ **`git` hits `dubious ownership` intermittently here.** `~/.gitconfig` is a read-only host mount, so
+  `git config --global` is not a route — use
   `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'`.
-- ⚠ **The `roadmap-history` consolidation trigger just became unfireable for this entry — the second
-  instance of a known pattern.** The trigger is *"the branch appears among the merged **and** its
-  roadmap entry is `done`"*. Here only the first held (the entry is **not** done: U1 and U2 are
-  unimplemented), so it correctly did not fire — but the branch is now deleted, so when the entry
-  *does* become done the trigger can never fire. **A1's entry has exactly this problem already.**
-  ⇒ this is a **decision owed**, not a trigger that will fire; and the coupling of a
-  documentation-consolidation trigger to a git ref's lifetime is worth the maintainer's attention.
-- 🔴 **In-session `docker run` returns rc 0 with EMPTY stdout** — read image labels with
-  `docker image inspect`, never `docker run`. And `docker run <img> <cmd>` does **not** replace an
-  ENTRYPOINT without `--entrypoint`: it launches Claude Code and *looks* successful.
-- 🔴 **A session cannot enumerate its peers**: `docker ps` in-session returns **one line**, and
-  `ls /var/lib/cco-internal/state/cco/` is **Permission denied** (the ADR-0047 boundary, by design).
-  This **bounds the solution space** and is part of why GC-4b was ruled (A).
-- ⭐ **`--dev` already forks the Claude Code install dir** — `lib/paths.sh:773` re-points
-  `CCO_CACHE_HOME` and `:76-78` hangs the install dir off it. A per-session install root is
-  **implemented and shipped**, to be **priced** (~215 MB per version per root) rather than invented.
-  The design names it as reachable and **does not** make it the default.
-- `isolation: worktree` on the Agent tool is **refused** in this repo — create the worktree by hand.
+- ⚠ **A forked skill agent could not write its own artifact** in earlier sessions — but this cycle the
+  three delegated agents (`implementer`, two `tester`s) all wrote their files normally. The failure is
+  **not** universal; do not plan around it blindly, and ask for the full verbatim document when it bites.
+- ⚠ **`scratchpad/` in the repo is the maintainer's own**, gitignored. Verified untouched this session;
+  agents used the session scratchpad under `/tmp` instead.
+- ⭐ **`cco whoami` in a self-dev session reports the IMAGE's cco, not the working tree's** — which is
+  the very problem U1 addresses, and why nothing in U1 can be dogfooded before a `cco build`.
+- 📝 **Two residuals in the entrypoint, named and not fixed**: an unguarded `rm -rf "$CLAUDE_PREV"` can
+  abort with the lock held, and a failed lock-body write leaves a lock reclaimable after the 10 s grace.
+  Both self-heal; a `trap` would close them, and it would have to sit **inside** the extraction window.
 
 ## Reference documents
 
-- [roadmap.md](roadmap.md) — the SSOT. **[Before wave 2](roadmap.md#before-wave-2--session-execution-identity--concurrency-analysis)** carries every ruling and the next step
-- [environment/design/session-execution-identity.md](environment/design/session-execution-identity.md) — **APPROVED**; the artifact to build from. §Criteria · §5 the rules · §6 the message table · §7 the discrimination contract · §9 what HV-1 would change · §10 the U1/U2 split · §11 the five ADRs
-- [environment/analysis/session-execution-identity.md](environment/analysis/session-execution-identity.md) — **approved**; the three identity axes, the 16-row combination table, the mutation windows, GC-1…GC-5, host verifications H1–H8
-- [environment/analysis/harness-update-orchestration.md](environment/analysis/harness-update-orchestration.md) — **approved**; the measured update mechanism, alternatives H0–H8, GC-4a…GC-4d, host verifications HV-1–HV-7
-- [improvements.md](improvements.md) — FI-86 · FI-87 · FI-88 · FI-89 all now carry the design's ruling in their `Status`; FI-88 property 2 retracted; FI-85 closed
-- [engineering/decisions/0060-developer-execution-mode.md](engineering/decisions/0060-developer-execution-mode.md) — **D7** is what GC-1/GC-2 amend
-- [environment/decisions/0039-native-claude-install.md](environment/decisions/0039-native-claude-install.md) — the territory every GC-4 remedy **extends, never reverses**
-- [cli/decisions/0059-message-classification-and-the-start-warning-gate.md](cli/decisions/0059-message-classification-and-the-start-warning-gate.md) — D1/D2, the taxonomy every message is classified under
-- [environment/decisions/0045-session-running-registry.md](environment/decisions/0045-session-running-registry.md) — GC-5's home
-- [engineering/design/dev-execution-mode.md](engineering/design/dev-execution-mode.md) — **§6.2** is the slot the new design replaces; it shrinks to a pointer at U2 step 13
+- [roadmap.md](roadmap.md) — the SSOT. **Before wave 2** carries U1's record, its four rulings and the numbers
+- [environment/design/session-execution-identity.md](environment/design/session-execution-identity.md) — **APPROVED**; §7 is the discrimination contract every test derives from, §10 the U1/U2 split, §11 the five ADRs
+- [environment/decisions/0039-native-claude-install.md](environment/decisions/0039-native-claude-install.md) — **Amendment A1** (A1.1…A1.5), U1's shared-install half
+- [environment/decisions/0045-session-running-registry.md](environment/decisions/0045-session-running-registry.md) — **Amendment A1**, the launcher-identity record
+- [environment/analysis/session-execution-identity.md](environment/analysis/session-execution-identity.md) · [environment/analysis/harness-update-orchestration.md](environment/analysis/harness-update-orchestration.md) — approved; read for *why an option was rejected*
+- [improvements.md](improvements.md) — FI-86 · FI-87 · FI-88 · FI-89
+- [engineering/design/dev-execution-mode.md](engineering/design/dev-execution-mode.md) — **§6.2** is the slot the design replaces; it shrinks to a pointer at U2 step 13

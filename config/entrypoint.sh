@@ -251,19 +251,60 @@ if [ -f "$PROJECT_MCP_PACKAGES" ]; then
     fi
 fi
 
-# ── Claude Code native install / re-pin (ADR-0039) ───────────────────
+# ── Claude Code native install / re-pin (ADR-0039 + Amendment A1) ─────
 # The image no longer bakes the binary (npm + DISABLE_AUTOUPDATER retired).
 # Install it here, as the claude user, into the persistent bind-mounted
 # ~/.local/{bin,share/claude} (host CACHE) so it survives restarts and
-# auto-updates IN PLACE. Reinstall when the binary is absent OR the requested
-# channel/version (CLAUDE_CODE_VERSION) differs from the installed one recorded
-# in the marker — this makes `cco build --claude-version X` / the config knob
-# actually switch versions, while NOT reinstalling on every start (a bare channel
-# string like `latest` is not comparable to `claude --version`, so we compare the
-# stored request marker instead of the binary's version).
+# auto-updates IN PLACE.
+#
+# That install dir is shared by EVERY project and EVERY concurrent session on
+# this machine, and that sharing is what shapes the whole block (SH-1 + SH-2):
+#
+#  * The install decision runs under a mkdir-based mutex AND is re-evaluated
+#    inside it, so a session arriving mid-install waits and then installs nothing.
+#  * The displaced launcher is renamed aside, never deleted, so a failed install
+#    cannot leave every project on this machine with no launcher at all.
+#  * The record of what is installed is a SET of requests, not one shared value
+#    that two differing requests could flip back and forth forever.
+#
+# Everything below must stay between the `CLAUDE_BIN=` line and the "Debug: log
+# env vars" header: tests/test_entrypoint_claude_install.sh extracts exactly that
+# window and drives it in a sandbox. Code placed outside it is executed by no
+# test in the suite, and the suite still reports green.
 CLAUDE_BIN="/home/claude/.local/bin/claude"
-CLAUDE_MARKER="/home/claude/.local/bin/.cco-claude-channel"
+CLAUDE_PREV="/home/claude/.local/bin/.claude.cco-prev"
+CLAUDE_LOCK="/home/claude/.local/bin/.cco-install.lock"
 CLAUDE_REQ="${CLAUDE_CODE_VERSION:-latest}"
+
+# The marker is a SET — one file per request — not a single value (SH-2).
+# ADR-0039 D4's reasoning is unchanged: the comparison is against the REQUEST,
+# never against `claude --version`, because a channel string like `latest` is not
+# a version and there is nothing to compare a version to. What changed is the
+# cardinality. A single machine-wide marker held one request, so two sessions
+# asking for different things flipped it back and forth and reinstalled on every
+# alternation: A(2.1.259) → B(latest) → A(2.1.259) was three installs, and would
+# have kept reinstalling forever. With one file per request it is TWO — one per
+# distinct request — and then it stops, which is the end of the livelock. The
+# count follows from the condition below, it is not a separate claim: A installs
+# (no launcher), B installs (no marker for `latest`), A's second start installs
+# nothing. test_entrypoint_claude_install.sh asserts exactly 2.
+# The request is a filename here, and a channel string may contain '/', so every
+# character outside [A-Za-z0-9._-] is mapped to '_'.
+CLAUDE_MARKER_DIR="/home/claude/.local/bin/.cco-claude-req"
+CLAUDE_MARKER="$CLAUDE_MARKER_DIR/${CLAUDE_REQ//[!A-Za-z0-9._-]/_}"
+# No legacy handling for the pre-SH-2 .cco-claude-channel file, deliberately
+# (U1-D1, ruled at the plan gate): it lives in the host CACHE install dir, which
+# no migration scope reaches, so the alternative was legacy-handling code inside a
+# baked file. On an existing machine this set starts empty and the first start
+# reinstalls once, then self-heals. That single reinstall is ACCEPTED — it is safe
+# now that a failed install restores the launcher it displaced. Do not "fix" it.
+
+# Both budgets are fixed constants with no user surface (U1-D2): 60 s was
+# declined because a peer that gives up while the install is still running
+# reopens exactly the window the lock exists to close.
+CLAUDE_LOCK_WAIT=180      # how long a peer waits for the lock before giving up
+CLAUDE_LOCK_STALE=300     # a lock whose body is older than this is reclaimed
+CLAUDE_LOCK_GRACE=10      # ... and one with no readable body, after this long
 
 # The bind-mounted dirs may be owned by the host uid — ensure claude owns them
 # before installing/writing (macOS Docker Desktop: chown is a no-op, hence || true).
@@ -285,40 +326,190 @@ chown claude:claude \
     /home/claude/.local/state \
     /home/claude/.cache 2>/dev/null || true
 
-_installed_req=""
-if [ -f "$CLAUDE_MARKER" ]; then
-    _installed_req="$(cat "$CLAUDE_MARKER" 2>/dev/null || true)"
-fi
+# Is an install needed? Asked twice: once as a fast path, and once INSIDE the
+# lock — where the answer is the authoritative one, because a peer may have
+# installed in the meantime. Absent launcher OR no marker for THIS request.
+_claude_install_needed() {
+    [ ! -x "$CLAUDE_BIN" ] || [ ! -f "$CLAUDE_MARKER" ]
+}
 
-if [ ! -x "$CLAUDE_BIN" ] || [ "$_installed_req" != "$CLAUDE_REQ" ]; then
-    echo "[entrypoint] Installing Claude Code ('$CLAUDE_REQ') via native installer (one-time per cache)..." >&2
-    # Clear the launcher path first. `claude install` refuses to overwrite a
-    # launcher it does not own ("was not created by the native installer") and
-    # exits non-zero, which used to make this a FATAL with no way out: the stale
-    # file lives in the shared CACHE mount, so ANY session that once left a
-    # foreign launcher there (an npm-era wrapper, a `claude migrate-installer`
-    # result, a dangling symlink into a wiped share/claude/versions) poisoned the
-    # install for every project until `cco build --no-cache`. We only reach this
-    # branch when we have already decided to (re)install, so whatever sits at the
-    # launcher path is destined to be replaced — removing it is not a data loss,
-    # and the real install lives in share/claude/versions either way.
-    if [ -e "$CLAUDE_BIN" ] || [ -L "$CLAUDE_BIN" ]; then
-        _log "Clearing existing launcher at $CLAUDE_BIN before install"
-        rm -rf "$CLAUDE_BIN"
+# ── The install mutex (SH-1) ──────────────────────────────────────────
+# `mkdir` is the portable atomic create-or-fail on any POSIX filesystem; flock
+# semantics over virtiofs are not guaranteed, and Claude Code itself uses a lock
+# FILE in this same tree (.update.lock). The lock body carries the container id
+# and the acquisition time, so a peer can tell a live holder from a corpse.
+#
+# Residual, named and accepted: this lock does not coordinate with Claude Code's
+# own .update.lock (harness-update-orchestration HV-7). It does not matter for
+# correctness — that updater is add-then-swap, which is harmless against ours.
+CLAUDE_LOCK_HELD=""
+
+# $1 = field name → its value from the lock body, empty if unreadable.
+_claude_lock_field() {
+    sed -n "s/^$1=//p" "$CLAUDE_LOCK/info" 2>/dev/null | head -1
+}
+
+# $1 = seconds waited so far. rc 0 ⇒ the lock may be reclaimed.
+_claude_lock_stale() {
+    local ts now
+    ts="$(_claude_lock_field started)"
+    case "$ts" in
+        ''|*[!0-9]*)
+            # No readable timestamp: the holder died between its mkdir and the
+            # write of the body — a window microseconds wide. Believe that only
+            # after the grace period, so a lock still inside its own creation
+            # window is never reclaimed out from under a live install.
+            [ "$1" -ge "$CLAUDE_LOCK_GRACE" ]
+            ;;
+        *)
+            now="$(date +%s)"
+            [ "$((now - ts))" -gt "$CLAUDE_LOCK_STALE" ]
+            ;;
+    esac
+}
+
+# rc 0 = acquired (CLAUDE_LOCK_HELD set), rc 1 = gave up after the wait budget.
+_claude_lock_acquire() {
+    local waited=0 announced="" reclaimed=""
+    while ! mkdir "$CLAUDE_LOCK" 2>/dev/null; do
+        if _claude_lock_stale "$waited"; then
+            _log "Reclaiming a stale install lock at $CLAUDE_LOCK (holder '$(_claude_lock_field container)')"
+            rm -rf "$CLAUDE_LOCK" 2>/dev/null || true
+            # Retry immediately only if it is actually gone; otherwise fall
+            # through to the wait, so an unremovable lock cannot spin forever.
+            [ -d "$CLAUDE_LOCK" ] || continue
+        fi
+        if [ -z "$announced" ]; then
+            echo "[entrypoint] another session is installing Claude Code; waiting (up to ${CLAUDE_LOCK_WAIT}s)…" >&2
+            announced=1
+        fi
+        if [ "$waited" -ge "$CLAUDE_LOCK_WAIT" ]; then
+            # The budget is itself the evidence: a lock still held after it is a
+            # corpse or a hopeless install. RECLAIM it and go on to hold one.
+            #
+            # The alternative — install beside it unprotected — was measured and is
+            # worse for the machine, not just for us: it leaves the corpse in place,
+            # so every later start pays the whole budget again and also installs
+            # unprotected, for as long as the lock takes to age out. Reclaiming
+            # costs the first waiter nothing extra and clears it for everyone.
+            #
+            # Once only. A second expiry means we are losing a race against live
+            # peers, not clearing a corpse, and looping on that would never start
+            # the session — at which point proceeding unprotected is the lesser
+            # failure, because refusing to start is not one this system may choose.
+            if [ -z "$reclaimed" ]; then
+                echo "[entrypoint] the install lock has been held for more than ${CLAUDE_LOCK_WAIT}s; reclaiming it" >&2
+                rm -rf "$CLAUDE_LOCK" 2>/dev/null || true
+                if [ ! -d "$CLAUDE_LOCK" ]; then
+                    reclaimed=1; waited=0; announced=""
+                    continue
+                fi
+            fi
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    CLAUDE_LOCK_HELD=1
+    printf 'container=%s\nstarted=%s\n' "${HOSTNAME:-unknown}" "$(date +%s)" \
+        > "$CLAUDE_LOCK/info" 2>/dev/null || true
+    return 0
+}
+
+# Called on EVERY exit path out of the install branch, the failure one included.
+_claude_lock_release() {
+    [ -n "$CLAUDE_LOCK_HELD" ] || return 0
+    local owner
+    owner="$(_claude_lock_field container)"
+    # Only ever remove OUR lock: an install that outran the stale budget may have
+    # had its lock reclaimed by a peer that now holds one of its own.
+    if [ -z "$owner" ] || [ "$owner" = "${HOSTNAME:-unknown}" ]; then
+        rm -rf "$CLAUDE_LOCK" 2>/dev/null || true
     fi
-    if gosu claude env CLAUDE_REQ="$CLAUDE_REQ" bash -c \
-        'curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_REQ"'; then
-        echo "$CLAUDE_REQ" | gosu claude tee "$CLAUDE_MARKER" >/dev/null
-        _log "Claude Code installed: $CLAUDE_REQ"
+    CLAUDE_LOCK_HELD=""
+}
+
+if _claude_install_needed; then
+    # Fast path only. The decision that counts is re-taken under the lock.
+    if ! _claude_lock_acquire; then
+        # Only reachable when the reclaim above could not take the lock either.
+        # Degraded, and said so: a session that never starts is worse than a rare
+        # concurrent install. The re-check below still runs.
+        echo "[entrypoint] could not obtain the install lock after ${CLAUDE_LOCK_WAIT}s; proceeding without it" >&2
+    fi
+
+    if _claude_install_needed; then
+        echo "[entrypoint] Installing Claude Code ('$CLAUDE_REQ') via native installer (one-time per cache)..." >&2
+        # Clear the launcher path first — by RENAMING it aside, never deleting.
+        # `claude install` refuses to overwrite a launcher it does not own ("was
+        # not created by the native installer") and exits non-zero, which used to
+        # make this a FATAL with no way out: the stale file lives in the shared
+        # CACHE mount, so ANY session that once left a foreign launcher there (an
+        # npm-era wrapper, a `claude migrate-installer` result, a dangling symlink
+        # into a wiped share/claude/versions) poisoned the install for every
+        # project until `cco build --no-cache`. The `rm -rf` that fixed that
+        # opened a second hole (SH-1): from the rm to the end of the install the
+        # launcher was absent to every project on the machine, and after a FAILED
+        # install it stayed absent — permanently. The rename is atomic and
+        # reversible: unlinked on success, moved back on failure.
+        if [ -e "$CLAUDE_BIN" ] || [ -L "$CLAUDE_BIN" ]; then
+            rm -rf "$CLAUDE_PREV"   # leftover from an interrupted install
+            _log "Moving the existing launcher at $CLAUDE_BIN aside to $CLAUDE_PREV"
+            if ! mv "$CLAUDE_BIN" "$CLAUDE_PREV"; then
+                echo "[entrypoint] FATAL: cannot move the existing launcher at $CLAUDE_BIN aside." >&2
+                _claude_lock_release
+                exit 1
+            fi
+        fi
+        if gosu claude env CLAUDE_REQ="$CLAUDE_REQ" bash -c \
+            'curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_REQ"'; then
+            rm -rf "$CLAUDE_PREV"
+            # Record THIS request. The body carries the version the installer
+            # actually resolved it to (the launcher points into versions/<v>),
+            # which the request alone does not tell — 'latest' is not a version.
+            _claude_resolved="$(readlink "$CLAUDE_BIN" 2>/dev/null || true)"
+            _claude_resolved="${_claude_resolved##*/}"
+            [ -n "$_claude_resolved" ] || _claude_resolved="unknown"
+            gosu claude mkdir -p "$CLAUDE_MARKER_DIR" 2>/dev/null || true
+            chown claude:claude "$CLAUDE_MARKER_DIR" 2>/dev/null || true
+            if ! printf 'request=%s\nversion=%s\ninstalled=%s\n' \
+                    "$CLAUDE_REQ" "$_claude_resolved" "$(date +%s)" \
+                    | gosu claude tee "$CLAUDE_MARKER" >/dev/null 2>&1; then
+                # Bookkeeping must not kill a session whose install succeeded.
+                _log "WARNING: could not record the marker at $CLAUDE_MARKER (the next start reinstalls)"
+            fi
+            _log "Claude Code installed: $CLAUDE_REQ (resolved to $_claude_resolved)"
+            _claude_lock_release
+        else
+            # Put back exactly what was displaced, byte for byte: whatever the
+            # failed install left behind is not trustworthy, and no marker is
+            # written, so the next start retries.
+            if [ -e "$CLAUDE_PREV" ] || [ -L "$CLAUDE_PREV" ]; then
+                rm -rf "$CLAUDE_BIN"
+                if mv "$CLAUDE_PREV" "$CLAUDE_BIN" 2>/dev/null; then
+                    echo "[entrypoint] install failed; restored the previous launcher" >&2
+                else
+                    # Never announce a restore that did not happen. The displaced
+                    # launcher is still at $CLAUDE_PREV, and a message claiming it is
+                    # back would send whoever has to recover this to the wrong path.
+                    echo "[entrypoint] install failed AND the previous launcher could not be restored; it is at $CLAUDE_PREV" >&2
+                fi
+            fi
+            _claude_lock_release
+            echo "[entrypoint] FATAL: Claude Code install failed (channel/version='$CLAUDE_REQ')." >&2
+            echo "[entrypoint] Network access is required at first start (installer fetch)." >&2
+            echo "[entrypoint] If the install cache is corrupt, reset it from the host:" >&2
+            echo "[entrypoint]   cco build --no-cache" >&2
+            exit 1
+        fi
     else
-        echo "[entrypoint] FATAL: Claude Code install failed (channel/version='$CLAUDE_REQ')." >&2
-        echo "[entrypoint] Network access is required at first start (installer fetch)." >&2
-        echo "[entrypoint] If the install cache is corrupt, reset it from the host:" >&2
-        echo "[entrypoint]   cco build --no-cache" >&2
-        exit 1
+        # The window SH-1 exists to close: we waited, a peer finished, and there
+        # is nothing left to do.
+        _log "Claude Code installed by a concurrent session ('$CLAUDE_REQ'); nothing to do"
+        _claude_lock_release
     fi
 else
-    _log "Claude Code present ('$_installed_req'); auto-updater keeps it current"
+    _log "Claude Code present ('$CLAUDE_REQ'); auto-updater keeps it current"
 fi
 
 # ── Debug: log env vars and auth state ────────────────────────────────
