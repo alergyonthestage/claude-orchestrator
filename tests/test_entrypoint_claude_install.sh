@@ -37,7 +37,10 @@
 #   SH-2  The marker is a SET — bin/.cco-claude-req/<sanitised-request>, one file
 #         per request — not the single-valued bin/.cco-claude-channel. Install
 #         iff the launcher is ABSENT or NO marker exists for this request, so
-#         request A → B → A performs one install, not three.
+#         request A → B → A performs TWO installs and then stops — one per
+#         distinct request — instead of reinstalling on every alternation
+#         forever. The count is asserted below, in
+#         test_entrypoint_install_marker_is_a_set_of_requests.
 #
 # ⚠ U1-D1 ruled that the old single-valued `.cco-claude-channel` gets NO legacy
 # handling (the file lives in the host CACHE dir, outside all four migration

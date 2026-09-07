@@ -625,9 +625,13 @@ Code's updater is **add-then-swap**, which is harmless against our install.
 `bin/.cco-claude-channel` (ADR-0039 D4) with a **set**: `bin/.cco-claude-req/<sanitised-request>`,
 one file per request, holding the resolved version and a timestamp. Install iff **the launcher is
 absent** OR **no marker exists for this request**. Then A(`2.1.259`) → B(`latest`) → A(`2.1.259`)
-performs **one** install, not three, and the livelock is gone. D4's original reasoning is preserved
-intact: the comparison is still against a **request**, never `claude --version`, because a channel
-string like `latest` is not a version.
+performs **two** installs and then stops — **one per distinct request**, not one per start — instead
+of three, and the livelock is gone. ⚠ The count is what the rule above yields, not a separate claim:
+A installs because the launcher is absent, B because no marker exists for `latest`, and the third
+start finds both conditions false. **`tests/test_entrypoint_claude_install.sh` asserts exactly `2`**;
+an earlier draft of this paragraph said *one*, which no reading of the rule produces.
+D4's original reasoning is preserved intact: the comparison is still against a **request**, never
+`claude --version`, because a channel string like `latest` is not a version.
 
 **Named residual**: a session that requested a concrete pin may find the launcher already pointing
 elsewhere (a peer re-pinned). The entrypoint records the request in `/run/cco/session.env`;

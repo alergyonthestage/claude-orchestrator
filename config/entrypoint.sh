@@ -282,8 +282,12 @@ CLAUDE_REQ="${CLAUDE_CODE_VERSION:-latest}"
 # a version and there is nothing to compare a version to. What changed is the
 # cardinality. A single machine-wide marker held one request, so two sessions
 # asking for different things flipped it back and forth and reinstalled on every
-# alternation: A(2.1.259) → B(latest) → A(2.1.259) was three installs. With one
-# file per request it is one, and the livelock is gone.
+# alternation: A(2.1.259) → B(latest) → A(2.1.259) was three installs, and would
+# have kept reinstalling forever. With one file per request it is TWO — one per
+# distinct request — and then it stops, which is the end of the livelock. The
+# count follows from the condition below, it is not a separate claim: A installs
+# (no launcher), B installs (no marker for `latest`), A's second start installs
+# nothing. test_entrypoint_claude_install.sh asserts exactly 2.
 # The request is a filename here, and a channel string may contain '/', so every
 # character outside [A-Za-z0-9._-] is mapped to '_'.
 CLAUDE_MARKER_DIR="/home/claude/.local/bin/.cco-claude-req"

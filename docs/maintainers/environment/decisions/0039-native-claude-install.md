@@ -205,6 +205,17 @@ request, whose body records the request, the version the installer resolved it t
 Install iff the launcher is **absent** OR **no marker exists for this request**. The alternation
 above now performs **one** install.
 
+> **Correction, 2026-09-07 (implementation review).** The sentence above is wrong and the original
+> is left readable per `rules/documentation.md`: the alternation performs **two** installs, not one
+> — **one per distinct request**, not one per start. The rule stated immediately before it is
+> correct and is what the implementation follows; only this count was never derived from it.
+> `A(2.1.259)` installs because the launcher is absent, `B(latest)` because no marker exists for
+> `latest`, and `A`'s second start finds a present launcher **and** its own marker, so it installs
+> nothing. The gain over D4 is therefore **3 → 2**, which is still the end of the livelock: the
+> alternation no longer reinstalls *forever*, and that — not the absolute number — is what A1.2
+> exists to establish. `tests/test_entrypoint_claude_install.sh` asserts `2`, and a mutation back
+> to the single-valued marker measures `3`.
+
 ✅ **D4's reasoning is untouched**: the comparison is still against the **request**, never against
 `claude --version`, because a bare channel string like `latest` is not a version. What changed is
 the **cardinality**, which is the part D4 never stated.

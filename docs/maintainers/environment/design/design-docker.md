@@ -348,7 +348,8 @@ flowchart TD
   comparable to `claude --version`, so the compare is still against the **request**;
   that half of decision 2 is unchanged.
   ⚠ It used to be a **single** value, which two sessions asking for different things
-  flipped back and forth: `A → B → A` reinstalled three times. The set makes it one.
+  flipped back and forth: `A → B → A` reinstalled three times, and would have gone on
+  forever. The set makes it **two** — one install per *distinct request*, then it stops.
 - **Serialisation** (Amendment A1): the whole decision is taken under a `mkdir`-based
   mutex at `.local/bin/.cco-install.lock`, and **re-evaluated inside it** — a session
   arriving mid-install waits, then finds the launcher present and installs nothing. The
