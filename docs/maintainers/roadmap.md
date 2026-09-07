@@ -1017,10 +1017,10 @@ handed back are RULED.** Artifact:
 — *"session execution identity: the same divergence policy at production, launch and consumption"*,
 covering FI-86 p2 + FI-87 + §6.2 + FI-88 + GC-5. One design, not three. It **replaces** §6.2's slot
 inside wave 2; the other five wave-2 items are unaffected and must not be re-sequenced.
-**Nothing is implemented.** ⏹ **U1 IS PLANNED (2026-09-06)** — the phase transition to Plan was taken
-on **U1 only**; the plan is the **last subsection of this entry**. **U2 stays unplanned** and is not
-re-sequenced. ⚠ No anchor is written to that subsection on purpose: its heading carries a status, and
-the doc-anchor convention is still an open decision (*Open decisions for the maintainer*).
+⏹ **U1 IS BUILT AND TESTED (2026-09-07), on a branch, NOT merged** — planned on 2026-09-06 and
+implemented the same cycle; the record is the **last subsection of this entry**. **U2 stays unplanned**
+and is not re-sequenced. ⚠ No anchor is written to that subsection on purpose: its heading carries a
+status, and the doc-anchor convention is still an open decision (*Open decisions for the maintainer*).
 
 ⚠ **This entry is NOT `done`, and its branch is gone.** The analysis and design halves are discharged,
 but U1 and U2 are unimplemented, so the `roadmap-history` trigger (*branch merged **and** entry done*)
@@ -1168,73 +1168,66 @@ renaming it would strand every existing sandbox.
 `cco project save` in dev mode commits into the user's repo — recoverable, noisy · the version gate
 **stays dormant**, nothing here wakes it.
 
-##### ▶ U1 — the defects — PLANNED (2026-09-06)
+##### ▶ U1 — the defects — BUILT AND TESTED (2026-09-07), one gate open
 
 Design steps **1-4** ([§10](environment/design/session-execution-identity.md)). *Why now*: all four are
 **measured defects that cost something today** — SH-1's ~30 s machine-wide `ENOENT` window, SH-2's
 reinstall livelock, a marker field that has always written empty, and a build that never says which
 tree it bakes — and none of them consumes any part of the policy U2 specifies.
 
-| id | entry | depends on |
+⏹ **Built on `fix/environment/session-execution-identity-u1`, 7 commits, NOT merged.** Suite
+**1849 passed / 7 failed of 1856**, against a `develop` baseline of **1837 / 7 / 1844**
+measured in a throwaway worktree the same day: ****+12 total, +12 passed****, failures unchanged at **7** and verified
+**name for name** as the known host-only set (6 `test_as_*` + `test_paths_symlink_safe_tool_root`).
+
+| id | entry | status |
 |---|---|---|
-| **U1.7** | **Step 4a — SH-1.** The `mkdir` mutex at `~/.local/bin/.cco-install.lock`, **the re-check of the install condition inside it**, stale-lock reclaim, and the rename-aside replacing `rm -rf` (`config/entrypoint.sh:293-320`) — M10, M11 | — |
-| **U1.8** | **Step 4b — SH-2.** `.cco-claude-channel` (`config/entrypoint.sh:265`) becomes the set `bin/.cco-claude-req/<sanitised-request>`; install iff the launcher is **absent** or **no marker exists for this request** | U1.7 (one block, one readable diff) |
-| **U1.6** | **Step 3 — P0 / M0.** `Building '<image>' from <build-ref> (<REPO_ROOT>)` at `lib/cmd-build.sh:107`, before the `docker build` at `:163` | — |
-| **U1.1** | **Step 1a — the single producer.** `_cco_version()` in `lib/utils.sh` (sourced at `bin/cco:69`, before every caller); `_cco_print_version` (`bin/cco:463-471`) and `whoami`'s inline `jq` (`lib/cmd-whoami.sh:68-71`) become callers. Pure refactor, no behaviour change | — |
-| **U1.2** | **Step 1b — ID-1, the record.** `_cco_running_mark` (`lib/utils.sh:312-321`) writes `version=` / `provenance=` / `repo_root=`, repairing the measured-dead `version=${CCO_VERSION:-}` at `:318` | U1.1 |
-| **U1.3** | **Step 2a — ID-2, the read path.** `CCO_LAUNCHER_VERSION` / `CCO_LAUNCHER_PROVENANCE` from the compose emitter (`lib/cmd-start.sh:2019-2036`); **`REPO_ROOT` is never emitted** | U1.1 |
-| **U1.4** | **Step 2b — `launched by:`** in the in-session `whoami` Session block (`lib/cmd-whoami.sh:108-128`) | U1.3 |
-| **U1.5** | **Step 2c — ID-3's two lints** in `tests/test_invariants.sh`: no compose environment line carries `$REPO_ROOT`'s value; no file on the `cco start` / `cco build` gate call path reads `CCO_LAUNCHER_*` | U1.3 |
-| **U1.10** | **ADR-0039 Amendment A1** — D4's marker is single-valued and shared, and the `rm -rf` of the shared launcher is a machine-wide outage window: both defects **of the ADR as written** | U1.7 · U1.8 |
-| **U1.9** | **ADR-0045 Amendment** — GC-5's home: the marker is the record; the per-container environment is the read path, **diagnostic-only**; the container label is declined | U1.2 · U1.3 |
-| **U1.11** | **Living docs** — `docs/users/reference/cli.md` §3.5c (`launched by:`) and the `cco build` output | U1.4 · U1.6 |
-| **U1.12** | 📝 **SH-1b — the host verification** (harness-update-orchestration.md HV-5's shape): terminal 1 re-pins while terminal 2 starts; terminal 2 must **start**, and at no sampled instant is `bin/claude` absent to it | U1.7 · a host `cco build` |
+| **U1.7** | SH-1 — the `mkdir` mutex at `~/.local/bin/.cco-install.lock`, **the re-check inside it**, stale reclaim, the rename-aside (M10, M11) | ✅ `aeeb672` + the U1-D4 ruling |
+| **U1.8** | SH-2 — `.cco-claude-channel` becomes the set `.cco-claude-req/<request>` | ✅ `aeeb672` |
+| **U1.6** | P0 / M0 — `cco build` announces the tree it bakes | ✅ `9dd6af2` |
+| **U1.1** | the single producer `_cco_version()`; `cco --version` and `whoami` become callers | ✅ `5f89bf8` |
+| **U1.2** | ID-1 — the marker records `version` / `provenance` / `repo_root` | ✅ `5f89bf8` |
+| **U1.3** | ID-2 — `CCO_LAUNCHER_*` from the compose emitter; **never** `REPO_ROOT` | ✅ `5f89bf8` |
+| **U1.4** | `launched by:` in the in-session `whoami` | ✅ `5f89bf8` |
+| **U1.5** | ID-3 — `INV-LI`, **three** arms (see the ruling below) | ✅ `a7f9839` · `9b74045` |
+| **U1.13** | 🆕 **`cco new` emits the launcher identity too** — ruled into U1, not deferred | ✅ `9b74045` |
+| **U1.10** | ADR-0039 Amendment A1 | ✅ `3d1e0e8` |
+| **U1.9** | ADR-0045 Amendment A1 | ✅ `3d1e0e8` |
+| **U1.11** | living docs — `cli.md` §3.1 + §3.5c, `design-docker.md` | ✅ `0105390` |
+| **U1.12** | 📝 **SH-1b — the host verification**, two real terminals racing a re-pin | 🔴 **still owed, host-only** |
 
-⭐ **Rows are in the ruled implementation order; the ids keep the design's step numbering.** An id
-names a piece of work, never a position — the two must not be fused, or reordering silently rewrites
-what the design's §7 rows point at.
-
-**Three decisions ruled 2026-09-06, at the plan gate** — none re-opens the design:
+**Decisions ruled 2026-09-06/07** — the plan's two, plus two the build surfaced:
 
 | id | ruling |
 |---|---|
-| **U1-D1** — SH-2's first contact | **(a) ACCEPT the one reinstall.** Every existing machine carries `.cco-claude-channel` and no `.cco-claude-req/` set, so the first start after the upgrade reinstalls once, per machine, and then self-heals. ⚠ **No migration lane covers it** — the file lives in the host CACHE install dir, outside all four migration scopes (`global`/`project`/`pack`/`template`) — so the alternatives were **legacy-handling code inside a baked file**, which is the thing hardest to remove later. With U1.7's rename-aside in place the reinstall is safe, and the design's §10 already accepts a first-contact cost of the same shape |
-| **U1-D2** — the install budget | **(a) 180 s wait / 300 s stale.** Sized for a native install over a slow link. Two constants, **no new user surface**: the env-override option was declined as YAGNI for a problem nobody has had. ⚠ 60 s was declined because a waiting peer that gives up while the install is still running reopens exactly the window SH-1 exists to close |
-| **Order inside U1** | **SH FIRST** — `U1.7 · U1.8` → `U1.6` → `U1.1 … U1.5`. The SH pair is the only part that costs something **today**; U1.1-U1.5 hurt nobody until U2 consumes them. ⚠ This does **not** re-sequence the design: §10's table is unchanged, and the design's own criterion is *"by dependency and by independent value"*. The *"FI-89 first"* rationale in §10 is about §6.2's acceptance test, which is **U2** |
+| **U1-D1** — SH-2's first contact | **(a) ACCEPT the one reinstall.** No migration scope reaches the host CACHE install dir, so every alternative meant legacy-handling code inside a **baked** file. Safe now that a failed install restores what it displaced |
+| **U1-D2** — the install budget | **(a) 180 s wait / 300 s stale**, fixed constants, no user surface. A third constant appeared in the build — a **10 s grace** for a lock whose body is not yet written, because `mkdir` is atomic and the body write is not |
+| **Order inside U1** | **SH FIRST**, as ruled. §10's table is unchanged; only the landing order reflects it |
+| **U1-D3** 🆕 — `cco new` | **EMIT THERE TOO.** `cco new` builds its own compose, so ID-2 in `cmd-start` alone left a temporary session reporting `launched by: unknown`. §7's **LS-7 shape on the ID-2 row**. ⭐ Found twice independently, and settled by **measurement**: a `REPO_ROOT` leak planted in that emitter leaves the behavioural ID-2 test **green**, because **`cco new` has no `--dry-run`** and no run can reach it |
+| **U1-D4** 🆕 — the wait budget expires | **RECLAIM AND HOLD**, not proceed-without. ⭐ **The ruling reversed the recommendation, on measurement**: the give-up path never removed the lock it gave up on, so after a hard kill **every** session for the next 300 s paid the full 180 s *and* installed unprotected — the cost is the machine's, not the first waiter's, which is what reasoning from the waiting session alone missed. Reclaim-and-hold measures: corpse removed, next session waits **0 s**, and the live-slow-holder case **unchanged**. Full record: [ADR-0039 A1.5](environment/decisions/0039-native-claude-install.md) |
 
-**Constraints** — measured on this tree, 2026-09-06:
+**What the tests are worth** — every row of [design §7](environment/design/session-execution-identity.md)
+was proven by running its named neutralisation, and three findings came out of that discipline:
 
-- 🔴 **The entrypoint suite has an extraction window.** `_extract_claude_install_block`
-  (`tests/test_entrypoint_claude_install.sh:27-38`) `awk`s from `/^CLAUDE_BIN=/` to
-  `/^# ── Debug: log env vars/`. **Anything SH-1 places outside that window is invisible to every test
-  in the suite** — an unexecuted guard behind a green run. Keep the lock inside the window, or move the
-  anchor **and prove the move discriminates**.
-- ⚠ **U1's `config/entrypoint.sh` changes are BAKED** — inert until a host `cco build`. The
-  in-container suite tests only the *extracted* block; **U1.12 is where a real container is measured**.
-- **The ID-1 test fails on today's tree — that is its proof of discrimination**
-  ([design §7](environment/design/session-execution-identity.md)). It must not be weakened to pass.
-- **ID-2's assertion is a negative one**: *no* environment line carries `$REPO_ROOT`'s value
-  (ADR-0059 D6). Written as a positive it measures nothing.
-- **SH-2's reporting residual is U2's.** `requested: … / running: …` in `whoami` needs
-  `/run/cco/session.env`, which **does not exist yet** (measured: no reference anywhere in the tree)
-  and arrives with §CS-1 at step 9. U1 makes the marker a set and stops there.
-- **bash 3.2** binds `lib/utils.sh`, `bin/cco`, `lib/cmd-start.sh`, `lib/cmd-build.sh`;
-  `config/entrypoint.sh` runs the image's own bash. Verify with the `bash:3.2` image over the Docker
-  socket, **one file per `bash -n`**.
-- **No `changelog.yml` entry and no migration for U1** — it adds no flag and no config field, and the
-  marker's fields are internal and rewritten at every start (design §10's classification). ✅ **U1-D1's
-  ruling holds this**: accepting the one reinstall is what keeps SH-2 free of legacy-handling code, so
-  nothing in U1 has a schema to migrate.
-- **Three of the five ADRs in [design §11](environment/design/session-execution-identity.md) are
-  U2's** — ADR-0060 A7, ADR-0059 A3, and the new `0061-harness-update-orchestration.md`. U1 owes
-  **only** U1.9 and U1.10.
+- 🔴 **The extraction-window guard was not theoretical.** Built as a counterfactual: an entrypoint
+  with the mutex hoisted above `CLAUDE_BIN=`, so the extracted window holds **zero** references to it.
+  Without the guard, **8 of 10 tests passed — SH-1c and SH-2 among them**, each believing it had
+  measured a locked block. With it, all 10 fail at setup naming the cause.
+- ⭐ **A key-presence assertion survives the mutation it appears to cover.** Under ID-1's
+  neutralisation the pre-existing `assert_file_contains "version="` still **passed**: the defect was
+  `version=` present-and-**empty**. Only a value assertion discriminates.
+- ⭐ **The harness's `_log` stub was ungated** while the real one sits behind `CCO_DEBUG=1`, so any
+  *"M10/M11 are always visible"* assertion would have measured nothing.
 
-**Done when** a live session's marker carries a non-empty `version`/`provenance`/`repo_root`, an
-in-session `whoami` says which cco launched it, `cco build` names the tree it bakes, two concurrent
-starts never leave `bin/claude` absent to either, a failed install restores the launcher it displaced,
-and request `A → B → A` performs **one** install — each guard shown to **fail when neutralised**
-([design §7](environment/design/session-execution-identity.md): ID-1, ID-2, ID-3, P0, SH-1a, SH-1c,
-SH-2) before its pass is believed.
+**Constraints that outlive the unit:**
+
+- ⚠ **`config/entrypoint.sh` is BAKED** — none of SH is live until a host `cco build`. **U1.12 is the
+  only place a real container is measured**, and it is the one row no in-container test can stand in for.
+- ⚠ The **180 s budget is pinned only by a text assertion** on M10 (observing it expire would mean a
+  180 s test), and the lock body's **timestamp encoding** is assumed to be epoch by the ageing helper.
+  A rewrite to another encoding must teach the helper, never weaken the assertion.
+- **No `changelog.yml` entry and no migration**: nothing here is a flag or a config field, and U1-D1
+  is what keeps it that way.
 
 #### A12 — `cco doctor`: one verb that answers *is anything wrong* — ▶ **NEW, opened 2026-08-31**
 

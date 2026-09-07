@@ -221,26 +221,54 @@ the plan gate). It lives in the host CACHE install dir, which **no migration sco
 set starts empty and the first start reinstalls **once**, then self-heals. That single reinstall
 is accepted, and A1.1 is what makes it safe.
 
-#### A1.4 — three messages this block now emits that no table names
+#### A1.4 — four messages this block now emits that no table names
 
-`../design/session-execution-identity.md` §6 lists M10 and M11. Building A1.1 produced three more,
+`../design/session-execution-identity.md` §6 lists M10 and M11. Building A1.1 produced four more,
 all **entrypoint boot chronicle** and therefore outside the ADR-0059 taxonomy by that design's
 **SH-3** — recorded here because §6 claims completeness and an unlisted message is how a table
 starts drifting from the code:
 
 | When | Text |
 |---|---|
-| the wait budget expires | `[entrypoint] the install lock was not released within 180s; proceeding without it` |
+| the wait budget expires | `[entrypoint] the install lock has been held for more than 180s; reclaiming it` |
+| the reclaim itself cannot take the lock | `[entrypoint] could not obtain the install lock after 180s; proceeding without it` |
 | the aside cannot be moved | `[entrypoint] FATAL: cannot move the existing launcher at <bin> aside.` — an unguarded `mv` failure would otherwise kill the container under `set -e` with no diagnostic |
 | the restore itself fails | `[entrypoint] install failed AND the previous launcher could not be restored; it is at <aside>` — M11 must not claim a restore that did not happen, or it sends whoever is recovering to the wrong path |
 
-📝 **The first of the three carries an open question the design did not rule** — what a session
-should do when the wait expires. It currently **proceeds without the lock** (the pre-A1.1
-behaviour, announced), on the grounds that a session that refuses to start is worse than a rare
-concurrent install. ⭐ Note the interaction that makes this reachable at all: the give-up path
-exists **only because the wait budget (180 s) is shorter than the stale budget (300 s)**. Were the
-wait at least as long as the stale threshold, a held lock would always end in release **or**
-reclaim, and this path would be unreachable by construction.
+#### A1.5 — what happens when the wait budget expires: **reclaim and hold** (ruled 2026-09-07)
+
+The design did not rule this. The first build **proceeded without the lock**, on the reasoning that a
+session refusing to start is worse than a rare concurrent install. The first half of that is right and
+is not reconsidered here; the second half was wrong, and four measured concurrency scenarios say why.
+
+🔴 **The give-up path never removed the lock it gave up on.** With a dead holder's lock in place, a
+session waits the budget, installs unprotected, and **the corpse is still there afterwards** — so the
+*next* session pays the whole budget again, and installs unprotected too, and so does the one after,
+until the lock ages past the stale threshold. Measured with the budget shortened to 3 s: two
+successive sessions waited 3 s each and the lock was present after both. At production budgets that is
+**180 s per session for the 300 s following a hard kill**, every one of them unprotected. ⭐ The cost
+is the **machine's**, not the first waiter's — which is why reasoning from the waiting session alone
+got this backwards.
+
+⇒ On expiry the lock is now **reclaimed**, and the session goes on to hold one of its own. The same
+two scenarios then measure: corpse **removed**, next session waits **0 s**.
+
+**Reclaim happens once.** A second expiry means we are losing a race against live peers rather than
+clearing a corpse, and looping on it would never start the session; there the unprotected path
+remains, because refusing to start is not a failure mode this system may choose.
+
+⚠ **What this does NOT buy, stated so nobody assumes it.** The remaining case — a holder that is
+**alive and slower than the budget** — is **unchanged**: two installs still run concurrently, one
+holding the lock and one that took it. Measured identical before and after. No option in the space
+avoids that while still starting the session; the only instrument that would is a **heartbeat** in the
+lock body, so that *stale* means *no beat* rather than *old*. That is a protocol, for a case nobody
+has yet hit, in a baked file — declined for this unit and named here so the next reader does not have
+to rediscover the option space.
+
+⭐ The interaction that makes any of this reachable: the expiry path exists **only because the wait
+budget (180 s) is shorter than the stale threshold (300 s)**. Raising the wait to the stale threshold
+would also have removed it — but it delays the first waiter to 300 s to buy nothing the reclaim does
+not already buy at 180 s.
 
 #### Implementation delta
 
