@@ -27,7 +27,10 @@
 #         install condition is RE-EVALUATED inside it: a session that arrives
 #         mid-install waits, then finds the launcher present and installs
 #         nothing. A live lock is waited on for up to 180 s, a lock older than
-#         300 s is reclaimed (U1-D2). The launcher is RENAMED ASIDE to
+#         300 s is reclaimed on arrival, and a lock STILL held when the wait
+#         budget expires is reclaimed once — the waiter then holds a lock of its
+#         own rather than installing beside a corpse it leaves in place (U1-D2).
+#         The launcher is RENAMED ASIDE to
 #         bin/.claude.cco-prev, never `rm -rf`d, so a failed install restores
 #         exactly what it displaced instead of leaving every project on the
 #         machine with no launcher at all.
@@ -498,20 +501,25 @@ test_entrypoint_install_stale_lock_is_reclaimed() {
     : > "$INSTALL_LOG"
     cp -R "$snapshot" "$LOCK_DIR"
 
-    # Phase 1 — 250 s, INSIDE the budget. The lock is still someone's and must be
-    # waited on. A staleness budget set too low is the MIRROR of SH-1's own defect:
-    # a session that steals a live installer's lock puts two installers on one
-    # shared dir and reopens the window SH-1 exists to close. Without this phase
-    # the reclaim below passes under any budget at all (400 s is stale for 60 s
-    # just as much as for 300 s), so the constant would be unmeasured on one side.
+    # Phase 1 — 250 s, INSIDE the staleness budget, so it must not be reclaimed
+    # ON ARRIVAL. That is the whole of the claim, and the limit is deliberate: the
+    # same lock IS reclaimed once the 180 s wait budget expires (see
+    # `lock_held_past_the_wait_budget_is_reclaimed`), so "waited on" here means
+    # only "for the 3 s this phase samples", never "waited on indefinitely".
+    #
+    # A staleness budget set too low is the MIRROR of SH-1's own defect: a session
+    # that steals a live installer's lock puts two installers on one shared dir
+    # and reopens the window SH-1 exists to close. Without this phase the reclaim
+    # below passes under any budget at all (400 s is stale for 60 s just as much
+    # as for 300 s), so the constant would be unmeasured on one side.
     _age_lock "$LOCK_DIR" 250
     _block_start_bg CLAUDE_CODE_VERSION=latest
     local waiter="$BLOCK_PID"
     sleep 3
     assert_empty "$(cat "$INSTALL_LOG")" \
-        "a lock 250 s old is inside the 300 s budget: it must be waited on, not reclaimed"
+        "a lock 250 s old is inside the 300 s budget: it must not be reclaimed on arrival"
     kill -0 "$waiter" 2>/dev/null \
-        || fail "the block stopped waiting on a lock still inside the 300 s budget"
+        || fail "the block stopped waiting on arrival at a lock still inside the 300 s budget"
     kill -9 "$waiter" 2>/dev/null || true
     wait "$waiter" 2>/dev/null || true
 
@@ -527,6 +535,126 @@ test_entrypoint_install_stale_lock_is_reclaimed() {
     assert_equals "$VERSIONS/2.1.210" "$(readlink "$LAUNCHER")" \
         "after reclaiming a stale lock the install must actually happen"
     assert_dir_not_exists "$LOCK_DIR" "the reclaimed mutex must be released again"
+}
+
+test_entrypoint_install_lock_held_past_the_wait_budget_is_reclaimed() {
+    # A lock still held when the 180 s wait budget expires is RECLAIMED, once, and
+    # the waiter goes on to hold a lock of its own. The alternative — install
+    # beside it unprotected — leaves the corpse in place, so the cost is the
+    # MACHINE'S and not the first waiter's: every later start pays the whole
+    # budget again and also installs unprotected, until the lock ages out at
+    # 300 s. The observable that separates the two is therefore not "did the
+    # install happen" (it happens either way) but WHAT IS LEFT BEHIND.
+    #
+    # ⚠ HOW THIS IS REACHED IN BOUNDED TIME, and what it costs.
+    # There is deliberately no env override for the budgets (U1-D2), so the
+    # honest way to reach the expiry is to wait 180 s — which is not a test. The
+    # budget is counted in ITERATIONS of the wait loop (`sleep 1; waited++`), so
+    # `sleep` is doubled to a no-op for the block alone and the 180 iterations
+    # run in milliseconds. This is the same seam the file already uses for curl,
+    # gosu and chown: a test double on PATH, never a change to production code —
+    # CLAUDE_LOCK_WAIT keeps its real value of 180 throughout.
+    # The price is one coupling, stated plainly: the test assumes the budget is
+    # counted per sleep, not from a wall clock. If the loop is ever rewritten to
+    # measure elapsed time with `date`, a no-op sleep spins instead of advancing
+    # and this test TIMES OUT rather than passing — see the rc-124 message.
+    # PATH is scoped to the block's own invocation so the suite's own polling
+    # loops keep the real sleep and cannot spin.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _setup_install_sandbox "$tmpdir"
+
+    # A byte-real lock to plant, taken from the block's own critical section.
+    local snapshot="$tmpdir/lock-snapshot"
+    LOCK_SNAPSHOT="$snapshot" CLAUDE_CODE_VERSION=latest bash "$BLOCK" >/dev/null 2>&1
+    assert_dir_exists "$snapshot" \
+        "the block took no mutex to snapshot — SH-1's lock is missing"
+
+    # Install due again, and a lock planted in the way. It is FRESH by
+    # construction: staleness must not be what reclaims it, or this test would
+    # measure the arrival path it shares a file with. The sentinel is how "the
+    # lock present during the install" is told apart from "the lock we planted",
+    # without reading the body's fields at all.
+    rm -rf "$LAUNCHER" "$MARKER_DIR"
+    : > "$INSTALL_LOG"
+    cp -R "$snapshot" "$LOCK_DIR"
+    : > "$LOCK_DIR/cco-test-corpse"
+
+    mkdir -p "$tmpdir/nosleep"
+    printf '#!/bin/bash\nexit 0\n' > "$tmpdir/nosleep/sleep"
+    chmod +x "$tmpdir/nosleep/sleep"
+
+    local held="$tmpdir/lock-during-install"
+    _block_start_bg CLAUDE_CODE_VERSION=latest \
+        PATH="$tmpdir/nosleep:$PATH" LOCK_SNAPSHOT="$held"
+    local pid="$BLOCK_PID" out="$BLOCK_OUT" rc=0
+    _wait_block "$pid" 60 || rc=$?
+
+    assert_equals "0" "$rc" \
+        "the block must finish; rc 124 = it never reached the expiry (is the wait budget still counted per sleep?)"
+
+    # It reclaimed on the BUDGET, not on staleness — the two paths are different
+    # branches and only this message distinguishes them.
+    assert_file_contains "$out" "the install lock has been held for more than 180s; reclaiming it"
+    assert_file_not_contains "$out" "proceeding without it" \
+        "reclaim-and-hold must not fall through to the unprotected path"
+
+    # It installed while holding a lock of ITS OWN — not beside the planted one.
+    assert_dir_exists "$held" \
+        "the reclaiming session must install under a lock, not unprotected"
+    assert_file_not_exists "$held/cco-test-corpse" \
+        "the lock held during the install must be a fresh one, not the reclaimed corpse"
+
+    # THE observable: the planted lock is gone. Under the give-up path it is still
+    # here, and every later start pays the full budget again because of it.
+    assert_dir_not_exists "$LOCK_DIR" \
+        "a lock reclaimed past the wait budget must be gone when the block returns"
+
+    assert_file_contains "$INSTALL_LOG" "latest"
+    assert_equals "$VERSIONS/2.1.210" "$(readlink "$LAUNCHER")" \
+        "the reclaiming session must complete the install it waited for"
+}
+
+test_entrypoint_install_unreclaimable_lock_still_starts_the_session() {
+    # The other exit from the same branch, and the one that must never become a
+    # refusal: when the lock cannot be reclaimed either, the block installs
+    # UNPROTECTED and says so. A rare concurrent install is a lesser failure than
+    # a session that does not start — so the degraded path is measured for what
+    # it guarantees (the session starts) as much as for what it announces.
+    #
+    # An unremovable lock is made deterministically, not simulated: a directory
+    # the owner cannot write cannot have its contents unlinked, so `rm -rf` on it
+    # fails as this user. Same bounded-time seam as the test above.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _setup_install_sandbox "$tmpdir"
+
+    local snapshot="$tmpdir/lock-snapshot"
+    LOCK_SNAPSHOT="$snapshot" CLAUDE_CODE_VERSION=latest bash "$BLOCK" >/dev/null 2>&1
+    assert_dir_exists "$snapshot" \
+        "the block took no mutex to snapshot — SH-1's lock is missing"
+
+    rm -rf "$LAUNCHER" "$MARKER_DIR"
+    : > "$INSTALL_LOG"
+    cp -R "$snapshot" "$LOCK_DIR"
+    chmod 500 "$LOCK_DIR"
+
+    mkdir -p "$tmpdir/nosleep"
+    printf '#!/bin/bash\nexit 0\n' > "$tmpdir/nosleep/sleep"
+    chmod +x "$tmpdir/nosleep/sleep"
+
+    _block_start_bg CLAUDE_CODE_VERSION=latest PATH="$tmpdir/nosleep:$PATH"
+    local pid="$BLOCK_PID" out="$BLOCK_OUT" rc=0
+    _wait_block "$pid" 60 || rc=$?
+    chmod 700 "$LOCK_DIR" 2>/dev/null || true   # so the tmpdir can be cleaned up
+
+    assert_equals "0" "$rc" \
+        "an unreclaimable lock must not stop the session starting; rc 124 = it never reached the expiry"
+    assert_file_contains "$out" "could not obtain the install lock after 180s; proceeding without it"
+    assert_file_contains "$INSTALL_LOG" "latest"
+    assert_equals "$VERSIONS/2.1.210" "$(readlink "$LAUNCHER")" \
+        "the degraded path must still complete the install"
+    # What could not be taken is left alone: never destroy a lock we do not hold.
+    assert_dir_exists "$LOCK_DIR" \
+        "a lock the block failed to reclaim must be left where it is"
 }
 
 # ── 5. §SH-1c — a failed install restores what it displaced ───────────

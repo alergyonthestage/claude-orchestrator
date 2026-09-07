@@ -366,7 +366,7 @@ _claude_lock_stale() {
 
 # rc 0 = acquired (CLAUDE_LOCK_HELD set), rc 1 = gave up after the wait budget.
 _claude_lock_acquire() {
-    local waited=0 announced=""
+    local waited=0 announced="" reclaimed=""
     while ! mkdir "$CLAUDE_LOCK" 2>/dev/null; do
         if _claude_lock_stale "$waited"; then
             _log "Reclaiming a stale install lock at $CLAUDE_LOCK (holder '$(_claude_lock_field container)')"
@@ -379,7 +379,30 @@ _claude_lock_acquire() {
             echo "[entrypoint] another session is installing Claude Code; waiting (up to ${CLAUDE_LOCK_WAIT}s)…" >&2
             announced=1
         fi
-        [ "$waited" -lt "$CLAUDE_LOCK_WAIT" ] || return 1
+        if [ "$waited" -ge "$CLAUDE_LOCK_WAIT" ]; then
+            # The budget is itself the evidence: a lock still held after it is a
+            # corpse or a hopeless install. RECLAIM it and go on to hold one.
+            #
+            # The alternative — install beside it unprotected — was measured and is
+            # worse for the machine, not just for us: it leaves the corpse in place,
+            # so every later start pays the whole budget again and also installs
+            # unprotected, for as long as the lock takes to age out. Reclaiming
+            # costs the first waiter nothing extra and clears it for everyone.
+            #
+            # Once only. A second expiry means we are losing a race against live
+            # peers, not clearing a corpse, and looping on that would never start
+            # the session — at which point proceeding unprotected is the lesser
+            # failure, because refusing to start is not one this system may choose.
+            if [ -z "$reclaimed" ]; then
+                echo "[entrypoint] the install lock has been held for more than ${CLAUDE_LOCK_WAIT}s; reclaiming it" >&2
+                rm -rf "$CLAUDE_LOCK" 2>/dev/null || true
+                if [ ! -d "$CLAUDE_LOCK" ]; then
+                    reclaimed=1; waited=0; announced=""
+                    continue
+                fi
+            fi
+            return 1
+        fi
         sleep 1
         waited=$((waited + 1))
     done
@@ -405,10 +428,10 @@ _claude_lock_release() {
 if _claude_install_needed; then
     # Fast path only. The decision that counts is re-taken under the lock.
     if ! _claude_lock_acquire; then
-        # Degraded, and said so: proceeding without the lock is the pre-SH-1
-        # behaviour, but a session that never starts is worse than a rare
+        # Only reachable when the reclaim above could not take the lock either.
+        # Degraded, and said so: a session that never starts is worse than a rare
         # concurrent install. The re-check below still runs.
-        echo "[entrypoint] the install lock was not released within ${CLAUDE_LOCK_WAIT}s; proceeding without it" >&2
+        echo "[entrypoint] could not obtain the install lock after ${CLAUDE_LOCK_WAIT}s; proceeding without it" >&2
     fi
 
     if _claude_install_needed; then
