@@ -6,11 +6,13 @@
 #   §5 §PB (production gate) and §LS (launch classifier + two-tier remedy),
 #   §6 (the verbatim message table M0…M12),
 #   §7 (the per-rule discrimination contract — the rows this file answers).
-# Every assertion below is derived from those sections. None was derived from
-# lib/cmd-build.sh, lib/cmd-start.sh, lib/cmd-new.sh, lib/utils.sh or the
-# Dockerfile: the tests were written against the design while the implementation
-# was being written in parallel, which is the only arrangement under which
-# "the test agrees with the code" carries information (§C2).
+# Every assertion below is derived from those sections, and none from
+# lib/cmd-build.sh, lib/cmd-start.sh, lib/cmd-new.sh or lib/utils.sh: the tests
+# were written against the design while the implementation was being written in
+# parallel, which is the only arrangement under which "the test agrees with the
+# code" carries information (§C2). The Dockerfile is read — but as the ORACLE §LS-4
+# names ("the classifier is derived from the Dockerfile, not from a hand-kept
+# list"), at run time, by the lint whose whole job is to compare the two.
 #
 # ── The §7 rows this file measures ───────────────────────────────────
 #   ID-4   the image gains `cco.version`; ARG before LABEL, and the build passes
@@ -393,6 +395,14 @@ _u2a_warn_total() {
 # a REPO_ROOT of `/workspace/claude-orchestrator` and failed against a longer one.
 # A test whose verdict depends on how long the checkout's path happens to be is a
 # test that reports the terminal width.
+#
+# ⚠ What that forgiveness HIDES, recorded so nobody reads these greens as a claim
+# about the rendering: on a deep checkout the hard wrap splits the path itself
+# (`…/scr` ⏎ `atchpad/mutant`), so M1 and M2 print a REPO_ROOT the user cannot
+# copy. That is a property of ADR-0059's renderer, not of §PB — M1 and M2 are
+# simply the first messages to carry a full host path into it — so it is reported
+# rather than asserted here: a test that failed on it would be measuring the
+# renderer under a §6 heading.
 _u2a_contains() {
     local hay need
     hay=$(_u2a_flat "$1"); need="$2"
