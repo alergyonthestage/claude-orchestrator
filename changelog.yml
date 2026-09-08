@@ -1652,3 +1652,68 @@ entries:
       first: `CCO_CONFIG_HOME=<dir> cco --dev <verb>`.
       `CCO_DEV_ROOT` is now the preferred name for the dev root;
       `CCO_DEV_SANDBOX_ROOT` still works. The default path is unchanged.
+
+  - id: 71
+    date: "2026-09-08"
+    type: additive
+    title: "cco start / cco new check that the image matches the cco launching it, with --force as the escape"
+    description: >
+      A session runs the cco baked into its image, not the `cco` you typed. Until
+      now nothing said so when the two disagreed. `cco start` and `cco new` now
+      compare them before generating anything — on the **resolved** image, so a
+      project that pins `docker.image` is checked on that image — and what happens
+      depends on how cco is installed.
+      **Installed from a release (npm, Homebrew)**: the comparison is the cco
+      version stamped into the image at build time. If it differs from your CLI's,
+      the start **stops** and names both versions — a session started there would
+      run the older orchestrator inside the container, where your CLI cannot reach
+      it. Rebuild with `cco build`, or start anyway with
+      `cco start <project> --force` / `cco new --force`. The override announces
+      itself with a `note:`, so a forced start never looks like a clean one.
+      ⚠ `--yes` and `CCO_ASSUME_YES=1` do **not** override it: they answer a
+      prompt, and this is not a prompt.
+      **Running from a clone or a worktree**: the comparison is the commit the
+      image was built from, and only changes to paths that actually go into the
+      image count. A tree that is ten commits ahead in documentation only says
+      **nothing** — the image is still correct. A change under `lib/`, `bin/`,
+      `config/`, `templates/`, `proxy/`, `defaults/managed/`, `docs/users/` or the
+      `Dockerfile` is a `⚠` at the start-time pause, and a bare Enter still starts:
+      building the real image from a clone and then running it is a supported
+      workflow, not a mistake.
+      **When cco cannot tell** — the image predates the identity labels, the commit
+      is not in your checkout (rebased, or a shallow clone), the image is not on
+      this machine, or this cco cannot read its own version — you get a `⚠` saying
+      which of those it was, never a block. One `cco build` clears it, and every
+      image built before this release starts out in exactly that state.
+      `--dry-run` runs the same check, prints the same sentence as a warning, and
+      finishes the inspection: it never blocks, because it launches nothing.
+
+  - id: 72
+    date: "2026-09-08"
+    type: additive
+    title: "cco build confirms before overwriting a tag it does not own"
+    description: >
+      `claude-orchestrator:latest` is the image every real session runs from, and
+      `cco build` is the one command that overwrites it. When the cco doing the
+      building is a **clone** or a worktree rather than an installed release, that
+      build replaces the image your normal sessions use with code from your
+      checkout — deliberate and documented in `CONTRIBUTING.md`, expensive by
+      accident. `cco build` now names the tag, the tree it builds from, the ref that
+      tag currently holds and `cco --dev build` as the way to build a developer
+      image instead, then asks
+      `Overwrite 'claude-orchestrator:latest' anyway? [S/a]:` before Docker starts.
+      Bare Enter builds; `a` aborts and nothing is written.
+      A second line fires when you are **standing in** a cco clone that is not the
+      tree this `cco` builds from — the image comes from the tree the binary
+      resolves, not from the directory you are in. That is the mistake this exists
+      to catch: an npm-installed `cco build` run from inside a clone builds the npm
+      tree.
+      A build with nothing to report is **not** paused — unlike `cco start`,
+      `cco build` hands the terminal to `docker build`, whose output you can scroll
+      back through — and with no terminal (CI, a script, `CCO_NONINTERACTIVE=1`) or
+      with `CCO_ASSUME_YES=1`, the messages are printed and the build proceeds.
+      (`cco build` takes no `--yes` flag; the environment variable is the spelling
+      it honors.)
+      The image also gains a second identity label, `cco.version`, alongside
+      `cco.build-ref`: the cco release that built it. Read it with
+      `docker image inspect <image> --format '{{index .Config.Labels "cco.version"}}'`.
