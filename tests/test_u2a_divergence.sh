@@ -118,10 +118,10 @@
 #
 # §C2 asks that every rule name what must FAIL when its guard is neutralised, and
 # treats any row whose mutation leaves the suite green as an unmeasured guard.
-# Run against a sandbox copy of the tree (never the working tree), 30 mutations
+# Run against a sandbox copy of the tree (never the working tree), 32 mutations
 # were applied one at a time — each neutralising one guard through a name-only
 # redefinition, a Dockerfile edit or the deletion of one guard clause, never by
-# rewriting a body — and 30 were caught:
+# rewriting a body — and 32 were caught:
 #
 #   ID-4  LABEL moved above its ARG · `_cco_version` returns empty
 #   P0    the announcement removed
@@ -144,7 +144,11 @@
 #         commit nobody looked up; exit code and warning count do not move)
 #   §6.1  a failed `docker image inspect` not marked unreadable (row 3 collapses
 #         into row 1) · a label holding the literal `unknown` collapsed into
-#         "absent" (row 4 into row 1)
+#         "absent" (row 4 into row 1) · the same literal read as a VERSION on the
+#         end-user tier (row 4 there becomes a `die` naming "cco unknown" as the
+#         builder) · the commit-reachability check skipped (row 2 becomes
+#         SILENCE — a diff whose left side does not exist counts zero paths, and
+#         zero is `agree`)
 #
 # Two of those six are recorded because of what stayed GREEN under them: the
 # existing `…_ls7_dry_run_evaluates_without_gating` survives both LS-7b mutations
@@ -1247,6 +1251,43 @@ test_u2a_ls3_two_unknown_refs_are_never_agreement() {
 # nuance: "commit <sha> is not in this repository" tells an operator to go looking
 # at his history when the truth is that THIS cco could not say who it is.
 
+test_u2a_m4_reason_an_unreachable_commit_says_so() {
+    # §6.1 row 2 — the label names a commit this repository does not have: a force
+    # push landed under the image, or the checkout is shallow. Both oracles are
+    # present and resolvable; what is missing is the HISTORY the diff would be
+    # taken over, so no staleness answer can be computed and `unknown` is the
+    # honest one.
+    #
+    # ⚠ What breaks this test: skipping the reachability check. The path-class diff
+    # is then taken over a range whose left side does not exist, `git diff` fails,
+    # the changed-path count is zero — and zero baked paths is `agree`, which is
+    # SILENCE. The run says nothing at all about an image it cannot place, which is
+    # requirement 4's "never report agreement it cannot prove", verbatim.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+    export U2A_LABEL_BUILD_REF="main@dead6ee" U2A_LABEL_VERSION="" U2A_LABELS_NULL=0
+    _u2a_assert_mock_labels "main@dead6ee" "" || return 1
+
+    # Fixture soundness, both operands: our own ref resolves (or row 5 fires first)
+    # and the label's sha really is absent from this repository (or the run reaches
+    # the diff and answers a different question).
+    local mine; mine=$(_u2a_build_ref_of "$REPO_ROOT")
+    [[ -n "$mine" && "$mine" != "unknown" ]] \
+        || { fail "fixture broken: this tree's own build ref is '${mine:-<empty>}' — row 2 needs a resolvable one"; return 1; }
+    git -C "$REPO_ROOT" cat-file -e 'dead6ee^{commit}' >/dev/null 2>&1 \
+        && { fail "fixture broken: 'dead6ee' IS a commit in this repository, so nothing here is unreachable"; return 1; }
+
+    _u2a_cco "$REPO_ROOT" start test-proj
+    assert_equals "0" "$U2A_RC" \
+        "§6.1 row 2: an unplaceable commit is 'unknown' — a warn, never a die; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "§6.1 row 2: exactly one warning — and never silence, which is what a diff over a range whose left side is missing produces; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "§6.1 row 2 (commit unreachable)" "claude-orchestrator:latest" \
+        "commit dead6ee is not in this repository (rebased, or a shallow clone)" "$U2A_OUT" || return 1
+    return 0
+}
+
 test_u2a_m4_reason_an_unreadable_image_is_named_as_unread() {
     # §6.1 row 3 — `docker image inspect` failed outright, so NOTHING was read.
     # Reachable exactly because LS-2 keys on the RESOLVED `docker.image`: a project
@@ -1319,6 +1360,44 @@ test_u2a_m4_reason_a_build_ref_label_holding_unknown_says_so() {
         "the image's cco.build-ref label is 'unknown'" "$U2A_OUT" || return 1
     _u2a_contains "$U2A_OUT" "the image carries no cco.build-ref label" \
         && { fail "§6.1 row 4: the label is PRESENT — reporting it as absent misdescribes the image that was read; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    return 0
+}
+
+test_u2a_m4_reason_a_version_label_holding_unknown_says_so() {
+    # §6.1 row 4 again, on the END-USER tier — and the tier is not a formality: the
+    # two tiers reach `unknown` through different arms carrying different sentences,
+    # so a test on one measures nothing about the other. Here the naive reading is
+    # not silence but a DIE: the literal `unknown` is unequal to any release string,
+    # so an image whose builder could not say who it was would BLOCK every start —
+    # the false FAILURE again, on an operand that was never an identity.
+    #
+    # ⚠ What breaks this test: not recognising the literal in a `cco.version`
+    # label — the comparison then reads `unknown` as a version, finds it different
+    # from this CLI's, and dies with M5 naming "cco unknown" as the builder.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+    local npm; npm=$(_u2a_npm_root "$tmpdir")
+    _u2a_fake_root "$npm" "0.7.0" npm || return 1
+    export U2A_LABEL_VERSION="unknown" U2A_LABEL_BUILD_REF="" U2A_LABELS_NULL=0
+    _u2a_assert_mock_labels "" "unknown" || return 1
+
+    # Our own operand resolves: the missing identity is the image's alone, which is
+    # what separates this row from LS-3b's pair.
+    local own; own=$(_u2a_version_of "$npm")
+    assert_equals "0.7.0" "$own" \
+        "fixture broken: the fake npm root's version must resolve, or this measures LS-3b instead" || return 1
+
+    : > "$DOCKER_CALL_LOG"
+    _u2a_cco "$npm" start test-proj
+    assert_equals "0" "$U2A_RC" \
+        "§6.1 row 4 (end user): 'unknown' in a label is not a version — comparing it for inequality blocks every start on an image whose builder had no git; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "§6.1 row 4 (end user): exactly one warning; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "§6.1 row 4 (cco.version is 'unknown')" "claude-orchestrator:latest" \
+        "the image's cco.version label is 'unknown'" "$U2A_OUT" || return 1
+    _u2a_contains "$U2A_OUT" "was built by cco unknown" \
+        && { fail "§6.1 row 4 (end user): M5 named 'cco unknown' as the builder — the label was a confession, not an identity; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
     return 0
 }
 
