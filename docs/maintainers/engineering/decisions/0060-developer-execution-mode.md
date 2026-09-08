@@ -285,7 +285,9 @@ only what was rejected and why, so it is not re-litigated.
 > clone-without-`--dev` note (**D7** / design §6.3). A5 below is the first amendment taken
 > **after** implementation began; it is recorded here rather than in place because it
 > corrects a premise the original text asserted. A6 came out of A10.2's implementation and
-> narrows **D5** where the original text was silent.
+> narrows **D5** where the original text was silent. A7 is the first that **replaces** a
+> decision rather than correcting or narrowing one: **D7**'s launch-boundary ruling is superseded by
+> a two-tier outcome, and the production boundary D7 never reached is added.
 
 ### A5 — 2026-09-01: the clone probe tests existence, not directory-ness — §6.3's note was blind in a worktree
 
@@ -366,3 +368,118 @@ with **no fresh-vs-force distinction in the condition**, and name **two** ways o
 Recorded in `CONTRIBUTING.md`, not only in the refusal. The alternative that would lift it — writing
 the marker into the real STATE as well — was rejected: it would introduce the only dev-mode writer
 that touches real STATE, breaching the sandbox boundary at exactly the point D5 exists to defend.
+
+### A7 — 2026-09-08: D7's launch warning becomes a two-tier outcome, and the production boundary it never covered is added
+
+Raised by the two approved analyses that reopened D7's second bullet (FI-86, FI-87, FI-89) and ruled
+at the design gate of
+[`session-execution-identity.md`](../../environment/design/session-execution-identity.md), which owns
+the rules and is not restated here. The decision being replaced is **D7's**, which is why the
+amendment is on this ADR.
+
+**What D7 ruled, and the four things measurement then showed it could not do.** Its second bullet
+gave one outcome — `cco start` **warns** when the image's `cco.build-ref` differs from the CLI's own
+tree — at one boundary.
+
+- **The predicate fires when nothing is owed.** A ref comparison calls every commit a divergence. On
+  the tree the design was written on, HEAD was **8 commits** past the image's label and every one of
+  them touched documentation only: the image was byte-for-byte correct and D7's rule would have
+  warned anyway. A gate that fires after every commit is one the operator learns to answer without
+  reading it.
+- **The audience that cannot act on a warning is the one that receives it.** A developer reads
+  `cco build` and rebuilds; an end user has no checkout, and a non-interactive start passes the
+  warning silently while the session runs a release-old orchestrator.
+- **The boundary that makes the mistake is not covered.** D7 governs `start`. The verb that *writes*
+  the shared tag is `cco build`, and `cmd_build` armed no capture and called no gate at all — in
+  FI-87's observed run the prompt appeared only because two unrelated config-hygiene warnings
+  happened to be present. A gate that fires only when something else is wrong is not a gate.
+- **D7's own claim about pinned images was not true as implemented.** It calls the rule *"the only
+  cover for a project that pins `docker.image`"*; `check_image` runs **before** `docker.image` is
+  resolved, so the pinned image was never the one checked. The claim holds only once the check keys
+  on the resolved image (design §LS-2), which it now does.
+
+**Why two tiers are mechanically necessary and not a preference.** An npm or brew `REPO_ROOT` has
+**no `.git`**, so `_cco_build_ref` returns the literal `unknown` there and the path-class diff is
+**structurally uncomputable** for an end user. With one oracle the end-user half of any policy is an
+**unreachable guard**. So the image gains a **second identity field**, `cco.version` (design §ID-4):
+`ARG CCO_VERSION` + `LABEL cco.version` in the final stage, valued from the **single producer**
+`_cco_version()` and never a second reader of `package.json`. It is a **coarse** oracle — it discriminates
+*across* releases and not within one, exactly as **M3** recorded of `cco --version` — which is right
+for the audience that only ever moves between releases and useless for the developer who moves
+between commits. ⇒ **two audiences, two oracles, each the one that discriminates for its audience.**
+
+⚠ A **label, never a tag**: D3 forks the image on the **repository** axis and
+`packaging-distribution.md` §4 reserves the tag axis for the deferred `:<package.version>`. Putting
+version identity in a tag would collide with both.
+
+**Decision** (maintainer, 2026-09-08, at the design gate). D7's second bullet is replaced by:
+
+| Tier | Selected by | Oracle | Divergence | Outcome |
+|---|---|---|---|---|
+| Developer | provenance `clone` (a worktree included, **A5**) | `cco.build-ref` + a path-class diff over what the `Dockerfile` `COPY`s | code | **`warn`** — gates through ADR-0059's pause, one keystroke |
+| Developer | as above | as above | documentation only | **silence** — a delta that changes no byte of the image owes no rebuild |
+| End user | provenance `npm`, `brew`, or **`unknown`** | `cco.version` | version | **`die`** (exit 1), escape `--force` |
+| Either | any | either | unresolvable | **`warn`** — never `die`, never silence |
+
+- **`unknown` provenance fails safe to the end-user tier.** An installation cco cannot classify is
+  not one to hand the developer's silent-on-documentation treatment to.
+- **`unknown` is never equal to anything, including itself.** Both oracles are fail-safe and return
+  the literal `unknown`; a string compare would read `unknown == unknown` as **agreement** and pass a
+  session running a wholly foreign image. A policy that reads a missing answer as agreement is a
+  false success.
+- **The set of reasons a check lands on `unknown` is OPEN, not a closed pair** (design §6.1, ruled
+  2026-09-08). Five routes reach it and each owes its own sentence, because a reason that
+  misdescribes what was observed sends the reader looking in the wrong place. One of them changes an
+  outcome rather than only a text: **this cco cannot resolve its own version**. Without it an
+  end-user-tier session whose CLI cannot state its version compares `"" != "<label>"` and **dies** —
+  a false **failure**, the exact mirror of the false **success** above.
+- **`die` (exit 1), not `refuse` (exit 2).** Exit 2 is the access-boundary class's — *retry with
+  wider access, or on the host* (ADR-0043) — and a divergence refusal is not an access decision.
+- **`--force` is the only escape, and `CCO_ASSUME_YES` is not one.** `CCO_ASSUME_YES` answers a
+  prompt; the refusal is not a prompt. `--force` announces itself as a `note`, so an override is
+  visible in the pause list rather than indistinguishable from a guard that never fired.
+- **`--dry-run` evaluates, prints and does not gate**, and since 2026-09-08 that explicitly includes
+  the `die`: the inspection path emits the refusal's **verbatim text** as a `warn` and exits 0, while
+  the real launch still dies. The check sits ~1200 lines before the compose is generated, so a `die`
+  there would leave the inspection with **no output at all** — for precisely the end user with a
+  stale image and the most reason to look. `check_image` already exempts `--dry-run`, so this extends
+  an existing precedent rather than opening a softer path; `--force` remains the only escape,
+  because `--dry-run` launches nothing.
+
+**The production boundary D7 never had.** `cco build` gains the same pause, scoped by a **property
+and never a verb list**: *this invocation writes tag T, and T is not the tag this CLI's environment
+owns*. Only an invocation that writes a tag can have that property, so when `cco update` grows a call
+to `cco build` the gate travels with the **act**. A dev-mapped repository, an explicit
+`CCO_IMAGE_NAME` and a distributed CLI building the production image are all **owned**; a `clone` or
+`unknown` provenance writing the production tag is not, and warns — naming the tag, the tree, the ref
+the tag currently holds, and `cco --dev build`. A second, independent line fires when `$PWD` is a cco
+clone that is not `$REPO_ROOT` — FI-86's incident shape from the other side. Both are
+**confirmations, not refusals**: building the real image from a clone is `CONTRIBUTING.md`'s CT1, a
+documented legitimate act, and D7's own reasoning that a false positive must cost only a keystroke
+holds unchanged. The pause mechanism itself is ADR-0059's, extended to this verb by
+[its Amendment A3](../../cli/decisions/0059-message-classification-and-the-start-warning-gate.md#amendments);
+nothing here is a second gate.
+
+**Consequences**
+
+- ⚠ **The "Consequences" bullet above is superseded**: *"the one new user-perceivable surface is the
+  `cco start` divergence warning"* was true of D7 and is not true of this. There are now three — the
+  launch refusal with its `--force`, the build confirmation, and the silence that replaced the ref
+  comparison.
+- **For a developer, nothing refuses.** The `warn` escalates ADR-0059's pause and a bare Enter
+  starts, so CT1–CT6 stay one keystroke away; a documentation-only delta says nothing at all. This is
+  the shape GC-1's *refuse at both verbs* option was declined for: it would have turned CT1 into a
+  `--force` workflow and made FI-85's closure — which required a mixed CLI × image combination to be
+  runnable — impossible.
+- **For an end user, a divergent start stops**, non-interactively included. That is the hole a single
+  warn-for-everyone was rejected for.
+- ⚠ **At rollout the policy reports itself.** Every image built before `cco.version` existed carries
+  no such label, so it classifies `unknown` ⇒ a `warn` naming `cco build` as the remedy. It is never
+  a `die` and it decays on the first rebuild — but the design is, at first contact, an instance of
+  the problem it solves.
+- **A4's clone-without-`--dev` `note` is unchanged.** It is a property of the running binary on every
+  invocation, and promoting it would gate every verb — the verb-list hazard this amendment's scoping
+  rule exists to avoid. The one duplicated line on a clone `cco build` is accepted and recorded.
+- **This amendment's end-user tier consumes `_cco_install_provenance`, and its testability rests on
+  the launcher-identity record** repaired in
+  [ADR-0045 A1](../../environment/decisions/0045-session-running-registry.md#amendments).
