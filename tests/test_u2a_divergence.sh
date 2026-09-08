@@ -118,10 +118,10 @@
 #
 # §C2 asks that every rule name what must FAIL when its guard is neutralised, and
 # treats any row whose mutation leaves the suite green as an unmeasured guard.
-# Run against a sandbox copy of the tree (never the working tree), 32 mutations
+# Run against a sandbox copy of the tree (never the working tree), 34 mutations
 # were applied one at a time — each neutralising one guard through a name-only
 # redefinition, a Dockerfile edit or the deletion of one guard clause, never by
-# rewriting a body — and 32 were caught:
+# rewriting a body — and 34 were caught:
 #
 #   ID-4  LABEL moved above its ARG · `_cco_version` returns empty
 #   P0    the announcement removed
@@ -142,20 +142,29 @@
 #   LS-3b the end-user own-version guard deleted (⇒ a die on an empty operand) ·
 #         the developer own-ref guard deleted (⇒ §6.1 row 2's sentence about a
 #         commit nobody looked up; exit code and warning count do not move)
-#   §6.1  a failed `docker image inspect` not marked unreadable (row 3 collapses
-#         into row 1) · a label holding the literal `unknown` collapsed into
+#   §6.1  a failed `docker image inspect` not marked unreadable — row 3 collapsing
+#         into row 1, caught from BOTH of that route's causes: an image this
+#         machine does not have, and a read that fails outright · row 1's own
+#         sentence altered · a label holding the literal `unknown` collapsed into
 #         "absent" (row 4 into row 1) · the same literal read as a VERSION on the
 #         end-user tier (row 4 there becomes a `die` naming "cco unknown" as the
 #         builder) · the commit-reachability check skipped (row 2 becomes
 #         SILENCE — a diff whose left side does not exist counts zero paths, and
 #         zero is `agree`)
 #
-# Two of those six are recorded because of what stayed GREEN under them: the
-# existing `…_ls7_dry_run_evaluates_without_gating` survives both LS-7b mutations
-# (it drives the developer tier, which never dies), and
-# `…_ls3_an_image_with_no_labels_at_all_is_unknown` survives the row-3 mutation
-# (it asserts the M4 frame, not the reason). Neither was wrong; both are simply
-# blind to the rows above, which is the whole reason those rows are separate.
+# One of those rows is recorded because of what stays GREEN under it: the existing
+# `…_ls7_dry_run_evaluates_without_gating` survives both LS-7b mutations, because
+# it drives the developer tier, which never dies. It was not wrong; it is simply
+# blind to that row, which is the whole reason the row is separate.
+#
+# ⚠ `…_ls3_an_image_with_no_labels_at_all_is_unknown` USED to survive the row-3
+# mutation, for the same kind of reason — it asserted the M4 frame and not the
+# reason. It no longer does: a read that fails outright IS §6.1 row 3, so the test
+# now names the sentence that route owes, and its twin reaches the same sentence
+# from the other cause. Two causes, one thing that happened, one text — measured
+# rather than assumed. Route 1 was the last reason still matched as a loose
+# fragment rather than in M4's `<reason>` slot; it is now asserted in place like
+# the other four.
 
 # ── Fixtures ─────────────────────────────────────────────────────────
 
@@ -357,12 +366,24 @@ _u2a_fake_root() {
                 commit -q -m "u2a: fake root baseline" >/dev/null 2>&1 || true
             ;;
         gitfile)
-            printf 'gitdir: %s\n' "$dir/../nowhere/.git/worktrees/wt" > "$dir/.git"
+            _u2a_detach_git "$dir"
             ;;
         npm) : ;;
         *) fail "fixture broken: unknown _u2a_fake_root shape '$shape'"; return 1 ;;
     esac
     return 0
+}
+
+# The worktree shape ADR-0060 A5 recognises: a `.git` FILE whose gitdir does not
+# exist. Provenance stays `clone` (still the DEVELOPER tier); `_cco_build_ref`
+# answers the literal `unknown`. Replaces whatever git state <dir> had, so it can
+# be applied to a tree that was a real clone a moment ago — which is how one
+# fixture removes ONE oracle without changing anything else about itself.
+# Usage: _u2a_detach_git <dir>
+_u2a_detach_git() {
+    local dir="$1"
+    rm -rf "$dir/.git"
+    printf 'gitdir: %s\n' "$dir/../nowhere/.git/worktrees/wt" > "$dir/.git"
 }
 
 # The path an `npm` fake root MUST live at for _cco_install_provenance to say so.
@@ -1172,7 +1193,15 @@ test_u2a_ls3_an_image_with_no_labels_at_all_is_unknown() {
         "LS-3: an unverifiable image is a warn, NEVER a die — blocking every pre-existing image is 'a system that stops working'; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
     assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
         "LS-3: exactly one warning — not silence (which would be agreement it cannot prove), not two; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
-    _u2a_assert_m4 "LS-3 (no Labels map)" "claude-orchestrator:latest" "$U2A_OUT" || return 1
+    # This shape reaches `unknown` by §6.1 ROW 3, not row 1: the inspect itself
+    # failed, so there is no label map to be missing a key from. Its twin
+    # (test_u2a_m4_reason_an_unreadable_image_is_named_as_unread) gets there by a
+    # different cause — an image this machine does not have — and the two must
+    # arrive at the SAME sentence, because the same thing happened: nothing was
+    # read. Asserting the reason here is what makes that agreement measured
+    # rather than assumed.
+    _u2a_assert_m4_reason "§6.1 row 3 (no Labels map ⇒ the read fails)" "claude-orchestrator:latest" \
+        "'claude-orchestrator:latest' could not be read (docker image inspect failed)" "$U2A_OUT" || return 1
     return 0
 }
 
@@ -1193,9 +1222,11 @@ test_u2a_ls3_an_image_missing_the_oracle_label_is_unknown() {
         "LS-3: a missing label is a warn, never a die; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
     assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
         "LS-3: an EMPTY read must not be read as agreement — exactly one warning is owed; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
-    _u2a_assert_m4 "LS-3 (label absent)" "claude-orchestrator:latest" "$U2A_OUT" || return 1
-    _u2a_contains "$U2A_OUT" "the image carries no cco.build-ref label" \
-        || fail "LS-3: M4 must say WHICH channel was unreadable (§6's first <reason>) — the developer tier's oracle is cco.build-ref; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    # §6.1 row 1's sentence, verbatim and IN PLACE — the same strictness the other
+    # four routes get. A loose fragment match would pass on a reason that merely
+    # appears somewhere in the output; what the row owes is M4's `<reason>` slot.
+    _u2a_assert_m4_reason "§6.1 row 1 (label absent)" "claude-orchestrator:latest" \
+        "the image carries no cco.build-ref label" "$U2A_OUT" || return 1
     return 0
 }
 
@@ -1425,12 +1456,21 @@ test_u2a_ls3b_an_unresolvable_own_version_warns_instead_of_dying() {
     local npm; npm=$(_u2a_npm_root "$tmpdir")
     _u2a_enduser_fixture "$tmpdir" || return 1
 
-    # ⚠ CONTROL, and it is load-bearing: this fixture DIES while the version
-    # resolves (LS-5a). Without it, "exit 0" below is a claim about a die that was
-    # never reachable — the shape a silent binary passes.
+    # ⚠ POSITIVE CONTROL, and it is load-bearing in the direction the neutralisation
+    # cannot reach. The mutation named above proves the guard is doing work; this
+    # proves the PATH it guards is live. They are different hazards and this row is
+    # where they diverge: the failure LS-3b prevents is a guard that fires on
+    # EVERYTHING, and its mirror is a guard that fires on nothing — a classifier
+    # that never reaches the end-user version comparison at all answers "one warn,
+    # exit 0" too, and renders identically to a correct one. So the same fixture,
+    # with its `.version` present, must reach the comparison and DIE — and the
+    # assertion is on M5's text, because an exit code alone does not say WHICH
+    # comparison produced it.
     _u2a_cco "$npm" start test-proj
     [[ "$U2A_RC" -eq 1 ]] \
         || { fail "control: this fixture must die while the CLI version resolves (LS-5a), or 'unresolvable ⇒ no die' measures nothing; got rc=$U2A_RC:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    _u2a_contains "$U2A_OUT" "was built by cco 0.6.0, but this cco is $U2A_CLI_VERSION." \
+        || { fail "control: the die must be M5's — the version comparison actually performed, with BOTH operands. An exit 1 from anywhere else would let the measurement below pass on a path that never compares anything; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
 
     # Now remove ONLY this cco's own answer. The image side is untouched: its
     # `cco.version` label still reads 0.6.0, so a comparison still has one operand
@@ -1465,26 +1505,48 @@ test_u2a_ls3b_an_unresolvable_own_build_ref_is_the_developer_twin() {
     #
     # ⚠ What breaks this test, and it moves NEITHER the exit code NOR the warning
     # count: dropping the own-ref guard. The run then takes the label's sha to the
-    # commit lookup, which fails (this fake root's `.git` points nowhere) and
-    # reports §6.1 row 2 — "commit dead6ee is not in this repository (rebased, or a
+    # commit lookup, which fails (the tree's `.git` points nowhere by then) and
+    # reports §6.1 row 2 — "commit <sha> is not in this repository (rebased, or a
     # shallow clone)". Still a warn, still exit 0, and factually false about what
     # happened: it sends the operator to inspect a history when the truth is that
     # this cco could not state its own identity. Only the reason's VALUE separates
-    # the two.
+    # the two. And what breaks the CONTROL is the mirror of that — a classifier
+    # that answers `unknown` without ever comparing — which no neutralisation of
+    # the guard itself can reach.
     local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
     _u2a_env "$tmpdir"
     _u2a_project "$tmpdir" "test-proj"
 
-    local root="$tmpdir/detached-worktree"
-    _u2a_fake_root "$root" "0.6.0" gitfile || return 1
+    # One tree, built so the developer comparison has BOTH operands and something
+    # real to say: the label names commit A, HEAD is A plus a commit touching a
+    # baked path. The image's side is resolvable throughout — that is the whole
+    # difference from LS-3's `unknown == unknown` test, which has no resolvable
+    # operand at all.
+    local root="$tmpdir/devclone" ref_a
+    _u2a_ls4_root "$root" "lib/colors.sh" || return 1
+    ref_a="$U2A_LABEL_REF"
+
+    # ⚠ POSITIVE CONTROL, the end-user twin's own (see there for why it is owed):
+    # with this tree's ref resolvable the classifier runs to its TERMINAL answer,
+    # M3, naming the label's ref and the baked path that moved. Without this half,
+    # the "exactly one warn, exit 0" below is satisfied just as well by a
+    # classifier that never reaches the comparison — the mirror hazard, and it
+    # renders identically.
+    _u2a_cco "$root" start test-proj
+    [[ "$U2A_RC" -eq 0 ]] \
+        || { fail "control: the developer tier is a warn, never a refusal; got rc=$U2A_RC:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    _u2a_contains "$U2A_OUT" "was built from $ref_a, and this cco tree has changed 1 baked path" \
+        || { fail "control: with both refs resolvable the run must reach M3 — the developer comparison actually performed. A classifier that stopped short would answer 'unknown' here and make the measurement below vacuous; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+
+    # Now remove ONLY this cco's own oracle, on the SAME tree and with the image's
+    # label untouched: the `.git` directory becomes the worktree shape (a `.git`
+    # FILE whose gitdir does not exist), so provenance stays `clone` — still the
+    # developer tier — and the ref stops resolving.
+    _u2a_detach_git "$root"
     local own; own=$(_u2a_build_ref_of "$root")
     assert_equals "unknown" "$own" \
-        "fixture broken: this tree's own build ref must be unresolvable for the twin to exist" || return 1
-
-    # The image's side is RESOLVABLE — that is the whole difference from LS-3's
-    # `unknown == unknown` test, which has no resolvable operand at all.
-    export U2A_LABEL_BUILD_REF="main@dead6ee" U2A_LABEL_VERSION="" U2A_LABELS_NULL=0
-    _u2a_assert_mock_labels "main@dead6ee" "" || return 1
+        "fixture broken: detaching the git dir must make this tree's own build ref unresolvable, or the twin does not exist" || return 1
+    _u2a_assert_mock_labels "$ref_a" "" || return 1
 
     _u2a_cco "$root" start test-proj
     assert_equals "0" "$U2A_RC" \
@@ -1495,6 +1557,12 @@ test_u2a_ls3b_an_unresolvable_own_build_ref_is_the_developer_twin() {
         "this cco cannot resolve its own build ref" "$U2A_OUT" || return 1
     _u2a_contains "$U2A_OUT" "is not in this repository" \
         && { fail "LS-3b (developer): the label's commit was never looked up — reporting it as unreachable blames the repository for this cco's own missing identity; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    # M3 must be gone. It fired one run ago on this very tree, so its absence here
+    # is a measurement and not an accident of the fixture: a divergence reported
+    # from a comparison with a missing operand is the developer-tier form of the
+    # same false claim M5 makes on the other tier.
+    _u2a_contains "$U2A_OUT" "was built from $ref_a" \
+        && { fail "LS-3b (developer): M3 fired while this cco could not state its own ref — the comparison it reports was never made; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
     return 0
 }
 
