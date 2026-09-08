@@ -129,6 +129,21 @@ _cco_have_tty() {
 # `CCO_ASSUME_YES` says *somebody is there and has already answered*. The second
 # still renders the list — automation driven from a real terminal has a reader.
 #
+# ⚠ THE PROMPT IS PARAMETERISED, THE MECHANISM IS NOT (ADR-0059 A3, from this
+# design's §PB-1). `cco build` reaches this same gate — it is the ONE verb that
+# rewrites the shared tag, and until now it had no pause mechanism at all — but it is
+# not starting a session, so it may not ask "Start the session anyway?". It passes its
+# own two strings; every other property of the gate is shared, because INV-WG2/WG3
+# forbid a second emitter and a second gate would need its own duplicate
+# tty/`CCO_ASSUME_YES` contract to drift from.
+#
+# 🔴 An EMPTY clean prompt means "do not pause a clean run at all", and that is
+# `cco build`'s second difference: D20's always-pause does NOT transfer to it. D20's
+# rationale is the TUI HANDOVER — everything cco printed is gone the moment Claude
+# Code opens. `cco build` hands the terminal to `docker build`, whose output the user
+# can scroll, so the pause is D1's rule (a `warn` gates) and not D20's property of the
+# run. Copying D20 here would put a prompt on every clean build in this repo's own CI.
+#
 # D10: bare Enter STARTS (`[S/a]`); only `a`/`A` aborts, in ALL THREE forms — the
 # affordance is uniform even where the clean form does not advertise it, because a
 # user who picked the wrong project must be able to back out of the one they did
@@ -140,8 +155,17 @@ _cco_have_tty() {
 # here: `die`/`refuse`/`_cco_exit` must flush too, and they are defined there. Only
 # the PROMPT is here, where `_cco_have_tty` is.
 #
+# Usage: _cco_warn_gate [<warn-prompt>] [<clean-prompt>]
+#   both default to `cco start`'s wording; an EMPTY <clean-prompt> (passed
+#   explicitly, not omitted) means a run with no warning is not paused at all.
 # Exit: 0 = proceed with the launch, 1 = the user aborted.
 _cco_warn_gate() {
+    # `${2-…}` and not `${2:-…}`: an explicitly EMPTY second argument is the
+    # "no pause on a clean run" request, and `:-` would silently replace it with
+    # the default — putting a prompt on every clean `cco build`.
+    local warn_prompt="${1:-  Start the session anyway? [S/a]: }"
+    local clean_prompt="${2-  → Press Enter to start the session. }"
+
     # D11 — with no terminal the pause prints NOTHING and returns: the messages are
     # not lost, `_cco_warn_capture_end` flushes them in the same view, without a
     # question nobody could answer.
@@ -153,6 +177,17 @@ _cco_warn_gate() {
     local nwarn nall
     nwarn=$(_cco_warn_capture_count warn)
     nall=$(_cco_warn_capture_count)
+
+    # A caller with no clean-run question has nothing to do on a clean run — and
+    # must not FLUSH either: flushing here would print the caller's notes at a
+    # moment it did not choose, and then a nested caller's buffer would be empty
+    # when its own gate finally rendered.
+    # Spelled as an `if` for the same reason D23's branch below is — see its
+    # comment: in a function whose return value IS the abort decision, a
+    # `[[ … ]] && return` leaves the list non-zero whenever the test is false.
+    if [[ "$nwarn" -eq 0 && -z "$clean_prompt" ]]; then
+        return 0
+    fi
 
     _cco_warn_flush
     # The renderer supplies its own blank line; a run with nothing captured has to
@@ -166,11 +201,13 @@ _cco_warn_gate() {
         return 0
     fi
 
+    # `%s`, never the string as a format: an image name reaching a format string
+    # would be read for `%` escapes.
     local reply
     if [[ "$nwarn" -gt 0 ]]; then
-        printf "  Start the session anyway? [S/a]: " >&2
+        printf '%s' "$warn_prompt" >&2
     else
-        printf "  → Press Enter to start the session. " >&2
+        printf '%s' "$clean_prompt" >&2
     fi
     read -r reply < /dev/tty
     case "$reply" in
