@@ -474,6 +474,19 @@ says should be blocked"*).
 must not be more interactive than the real one, and the divergence is precisely what an inspection is
 for.
 
+🔴 **RULED 2026-09-08, at U2a's implementation gate: under `--dry-run` the end-user tier emits M5's
+verbatim text as a `warn` and the run CONTINUES (exit 0); the real launch still `die`s (exit 1).**
+*"Does not gate"* was written against the interactive pause and left the `die` unstated. Two
+measurements settle it: the identity check sits **~1200 lines before** the compose is generated, so a
+`die` there leaves the inspection with **no output at all** — defeating it for exactly the end user
+with a stale image who has most reason to look; and `lib/cmd-start.sh:1547` **already** skips
+`check_image` under `--dry-run`, so exempting the identity `die` **extends an existing precedent
+rather than opening a softer path**.
+
+⚠ **`--force` is untouched as the only escape.** `--dry-run` launches nothing, so it cannot start a
+session on a divergent image. The M5 text is emitted **verbatim on both paths** — only the level and
+the exit code differ.
+
 ### §CS — Consumption: the harness (GC-4a/c/d)
 
 **CS-1 — record at session start, container-locally.** The entrypoint, after the install/re-pin block
@@ -664,7 +677,7 @@ Level per ADR-0059 D2, assigned **before** the text was written. `<…>` are run
 | **M1** | PB-2 | **`warn`** | the tag written is not owned by this CLI's environment | `this build overwrites '<image>' — the tag your real sessions use — with code from a <provenance> cco at <REPO_ROOT> (<build-ref>). That tag currently holds <current-ref>. To build the developer image instead, run 'cco --dev build'.` |
 | **M2** | PB-3 | **`warn`** | `$PWD` is inside a cco clone that is not `$REPO_ROOT` | `you are standing in the cco clone at <pwd-clone>, but this cco builds from <REPO_ROOT>. The image will be built from <REPO_ROOT>, not from the tree you are in. Run '<pwd-clone>/bin/cco build' to build that tree.` |
 | **M3** | LS-5 | **`warn`** | developer tier, ≥1 changed path bakes | `the image '<image>' was built from <label-ref>, and this cco tree has changed <n> baked path(s) since then (e.g. <first-path>). This session runs the image's cco, not your checkout. Run 'cco build' to rebuild it.` |
-| **M4** | LS-3 | **`warn`** | `unknown` — label absent, ref unresolvable, or commit unreachable | `cannot verify that '<image>' matches this cco: <reason>. Run 'cco build' to re-establish the image's identity.` — `<reason>` ∈ `the image carries no <label> label` / `commit <sha> is not in this repository (rebased, or a shallow clone)` |
+| **M4** | LS-3 | **`warn`** | `unknown` — by any of the five routes in §6.1 | `cannot verify that '<image>' matches this cco: <reason>. Run 'cco build' to re-establish the image's identity.` — `<reason>` is drawn from the **open** table in **§6.1** |
 | **M5** | LS-5 | **`die`** (exit 1) | end-user tier, `cco.version` ≠ CLI version | `the image '<image>' was built by cco <image-version>, but this cco is <cli-version>. A session started now would run the older orchestrator inside the container. Run 'cco build' to rebuild the image, or 'cco start <project> --force' to start anyway.` |
 | **M6** | LS-6 | `note` | `--force` was used and M5 would have fired | `--force: starting on an image built by cco <image-version> while this cco is <cli-version>.` |
 | **M7** | CS-4 | **`note`** 🔴 never `warn` | in-session, `installed ≠ running` | `Claude Code has been updated on this machine (<installed>); this session keeps running <running> until it restarts. Exit and run 'cco start <project>' to move to <installed>.` |
@@ -676,6 +689,32 @@ Level per ADR-0059 D2, assigned **before** the text was written. `<…>` are run
 | **—** | LS-4 | **no message** | developer tier, changed paths are all no-bake | **silence.** The docs-only case is not a divergence; this row exists so the silence is testable |
 
 ⚠ **`bin/cco:300`'s existing clone `note` is unchanged** (PB-4).
+
+### 6.1 — M4's `<reason>`, an OPEN set
+
+🔴 **RULED 2026-09-08, at U2a's implementation gate.** The table above first wrote `<reason> ∈ {two
+strings}` — a **closed** set over a rule that is open. LS-3 and LS-5 row 4 reach `unknown` by five
+routes; two were enumerated, and the other three would have been reported with a sentence that is
+**factually false about what happened**. ⭐ **The class this repo keeps paying: a named list is a lower
+bound.** No behaviour needed a ruling — every route below was already `warn`, never `die`, never
+silence. Only the **text** was missing.
+
+| Route | `<reason>` |
+|---|---|
+| the label is absent | `the image carries no <label> label` |
+| the commit is not reachable in `REPO_ROOT` | `commit <sha> is not in this repository (rebased, or a shallow clone)` |
+| 🆕 `docker image inspect` failed — **nothing was read at all**. Reachable *because* LS-2 keys on the RESOLVED `docker.image`, which may be an image this machine does not have | `'<image>' could not be read (docker image inspect failed)` |
+| 🆕 the label is **present** and holds the literal `unknown` (an image built by a cco with no git — Appendix A row 5) | `the image's <label> label is 'unknown'` |
+| 🆕 **this cco's own oracle is unresolvable** — `_cco_build_ref` → `unknown`, or `_cco_version` → empty (no `package.json`, no `jq`, or no `.version` key) | `this cco cannot resolve its own <build ref/version>` |
+
+🔴 **The last route changes an outcome, and it is the exact mirror of LS-3's trap.** Without it, an
+end-user-tier session whose CLI cannot state its own version compares `"" != "<image-version>"` and
+**`die`s** — a **false FAILURE**, precisely as `unknown == unknown` is a **false SUCCESS**. LS-5's row 4
+already ruled the behaviour (*"Either / any / unresolvable ⇒ `warn` M4, never `die`, never silence"*);
+this row is what makes that rule reachable in the text.
+
+⇒ **The set is open by construction.** A new route to `unknown` owes a **new** `<reason>`, never a
+reuse of the nearest existing one.
 
 ---
 
@@ -708,6 +747,8 @@ whose mutation leaves the suite green is an unmeasured guard.
 | **LS-5b** | provenance `clone`, same divergence ⇒ **exit 0** with a `warn` | applying the `die` to both tiers | CT1/CT3 become `--force` workflows — the shape ADR-0060 D7 explicitly declined, and the shape that would have made FI-85's closure impossible |
 | **LS-6** | `CCO_ASSUME_YES=1 cco start <p>` on the end-user divergence ⇒ **still exit 1** | letting the gate/`ASSUME_YES` swallow the `die` | exit 0 — GC-1 option (B)'s named hole reappears |
 | **LS-7** | the same divergence produces the same outcome under `cco new` | calling the helper only from `cmd_start` | `cco new` is silent — D9's *"the twin verb keeps the defect"* |
+| **LS-7b** 🆕 | `--dry-run` on the end-user divergence: **exit 0**, M5's verbatim text present as a `warn`, **and the compose is still printed** | letting the `die` run on the `--dry-run` path | the compose never appears — the inspection returns only the error, for the one user with most reason to inspect |
+| **LS-3b** 🆕 | with `_cco_version` forced empty (no `.version` key) on the end-user tier: exactly one `warn` (M4, reason *"this cco cannot resolve its own …"*), **exit 0** | comparing the empty CLI version against the label for inequality | **`die` on a false FAILURE** — the mirror of LS-3's false success, and it fires on every start until the package metadata is repaired |
 | **CS-1** | `/run/cco/session.env`'s `harness_started_on` equals `basename $(readlink ~/.local/bin/claude)` at boot | not writing the record | `cco whoami`'s `started on` reads `unknown` |
 | **CS-1b** 🔴 | the record exists **in both launch modes** — assert it with `TEAMMATE_MODE=tmux` **and** with `TEAMMATE_MODE` unset | moving the write from before `:522` to inside the `tmux` arm (before `:525`) | the **non-tmux** case only. ⚠ A test written for one mode passes either way — this row exists because the design's first draft carried that exact placement error |
 | **CS-2** | after repointing `bin/claude` at a second installed version, `cco whoami` reports `running ≠ installed` and emits **M7**; the statusline shows the tag | sourcing `running` from `claude --version` | **the announcement never fires** — `claude --version` execs the symlink, so `installed == running` by construction. The guard becomes unreachable; this is the row C2 exists for |
