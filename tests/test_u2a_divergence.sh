@@ -118,10 +118,10 @@
 #
 # §C2 asks that every rule name what must FAIL when its guard is neutralised, and
 # treats any row whose mutation leaves the suite green as an unmeasured guard.
-# Run against a sandbox copy of the tree (never the working tree), 34 mutations
+# Run against a sandbox copy of the tree (never the working tree), 36 mutations
 # were applied one at a time — each neutralising one guard through a name-only
 # redefinition, a Dockerfile edit or the deletion of one guard clause, never by
-# rewriting a body — and 34 were caught:
+# rewriting a body — and 36 were caught:
 #
 #   ID-4  LABEL moved above its ARG · `_cco_version` returns empty
 #   P0    the announcement removed
@@ -151,6 +151,25 @@
 #         builder) · the commit-reachability check skipped (row 2 becomes
 #         SILENCE — a diff whose left side does not exist counts zero paths, and
 #         zero is `agree`)
+#
+# ⚠ A NEUTRALISATION MEASURES ONE DIRECTION ONLY. It proves a guard is load-bearing;
+# it cannot prove the path that guard sits on is ever reached. For LS-3b the two
+# directions come apart, because the failure it prevents is a guard that fires on
+# EVERYTHING and the mirror hazard is one that fires on nothing: a classifier that
+# answered `unknown` without ever comparing would produce the same single warn and
+# the same exit 0, indistinguishable from correct. So both LS-3b tests carry a
+# POSITIVE CONTROL — the same fixture, with the oracle PRESENT, must reach its
+# terminal answer — and the control asserts the MESSAGE, because an exit code does
+# not say which comparison produced it. Two further mutations were applied for
+# those, each making one tier answer the guard's own text unconditionally:
+#
+#   LS-3b (end user)  the tier never reaches the version comparison ⇒ the control
+#                     fails (no die, no M5) while the measurement below it passes
+#   LS-3b (developer) the tier never reaches the path-class diff ⇒ the control
+#                     fails (no M3) while the measurement below it passes
+#
+# Neither is reachable by neutralising the guard those tests are named for, which
+# is the whole reason both halves are written.
 #
 # One of those rows is recorded because of what stays GREEN under it: the existing
 # `…_ls7_dry_run_evaluates_without_gating` survives both LS-7b mutations, because
