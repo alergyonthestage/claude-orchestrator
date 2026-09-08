@@ -684,6 +684,93 @@ _cco_divergence_class() {
     return 0
 }
 
+# The LAUNCH boundary's single decision (§LS-5, §LS-6, §LS-7), called from BOTH
+# `cco start` and `cco new`. One helper, per D9's rule learned by amendment: two
+# copies is how the twin verb keeps the defect after the fix ships.
+#
+# The two-tier remedy is not a preference, it is what the two oracles can support:
+#   developer (clone)  → M3, a `warn`. It renders at the ADR-0059 pause and
+#                        escalates it, so every named mixed workflow (CT1-CT4) stays
+#                        one keystroke away. FI-85's own closure REQUIRED a mixed
+#                        CLI × image combination to be runnable, and that
+#                        investigation's closure is this design's precondition.
+#   end user           → M5, a `die`. Their sessions would otherwise silently run an
+#                        orchestrator a release behind, on a machine with no
+#                        checkout to inspect. One warn for everyone was rejected
+#                        precisely because a NON-INTERACTIVE end-user start would
+#                        pass silently — the case that must be blocked.
+#   unresolvable       → M4, a `warn`, in BOTH tiers. Never a `die`: blocking every
+#                        image built before this landed would be "a system that
+#                        stops working". It decays — the first rebuild stamps the
+#                        labels — and it names that rebuild as the remedy.
+#
+# `die` is exit 1, never `refuse`'s exit 2: exit 2 is reserved for the
+# access-boundary class (ADR-0043's convention — retry with wider access, or on the
+# host), and a divergence refusal is not an access decision.
+#
+# ⚠ `CCO_ASSUME_YES` is NOT an escape here (LS-6). It ANSWERS A PROMPT; the `die` is
+# not a prompt. `--force` is the only escape, and it announces itself as M6 — a
+# `note`, so the override is visible in the pause list. A `--force` that said
+# nothing would be indistinguishable from a guard that never fired.
+#
+# Usage: _cco_check_image_divergence <image> <force-remedy> <force> <enforce>
+#   <force-remedy>  the command the message names as the way through, spelled as the
+#                   CALLER would be re-run (`cco start <project> --force`,
+#                   `cco new --force`) — a remedy that is not executable as printed
+#                   is not a remedy
+#   <force>         true when --force was passed
+#   <enforce>       false on the inspection path (`--dry-run`, LS-7): it EVALUATES
+#                   and PRINTS, and does not gate. The divergence is precisely what
+#                   an inspection is for, so hiding it would be the worse of the two
+#                   ways to get D8 wrong — and blocking it would make the inspection
+#                   path stricter than the real one.
+# Exit: 0, or `die`s (exit 1) on an enforced end-user divergence.
+_cco_check_image_divergence() {
+    local image="${1:-}" remedy="${2:-}" force="${3:-false}" enforce="${4:-true}"
+    [[ -n "$image" ]] || return 0
+
+    local rec class tier a b c
+    rec=$(_cco_divergence_class "$image")
+    IFS=$'\t' read -r class tier a b c <<< "$rec"
+
+    case "$class" in
+        agree)
+            # ⭐ The docs-only case lands here, and the SILENCE is the rule (LS-4a),
+            # not an omission: a delta that changes no byte of the image owes no
+            # rebuild, and a gate that fires after every commit is one the operator
+            # learns to answer without reading.
+            return 0
+            ;;
+        diverge) : ;;   # the two tiers below
+        *)
+            # `unknown`, and ANYTHING ELSE. Spelled as the default arm deliberately:
+            # the one outcome that must never be reached by accident is the `die`,
+            # so nothing is permitted to fall INTO it. A classifier that somehow
+            # answered nothing at all would otherwise arrive at the end-user branch
+            # with two empty versions and refuse a launch over a comparison nobody
+            # made — the mirror of the `unknown == unknown` false success, and the
+            # more expensive one.
+            warn "cannot verify that '$image' matches this cco: ${a:-the image identity could not be read}. Run 'cco build' to re-establish the image's identity."
+            return 0
+            ;;
+    esac
+
+    if [[ "$tier" == "developer" ]]; then
+        warn "the image '$image' was built from ${a}, and this cco tree has changed ${b} baked path(s) since then (e.g. ${c}). This session runs the image's cco, not your checkout. Run 'cco build' to rebuild it."
+        return 0
+    fi
+
+    if [[ "$force" == "true" ]]; then
+        note "--force: starting on an image built by cco ${a} while this cco is ${b}."
+        return 0
+    fi
+
+    local msg="the image '$image' was built by cco ${a}, but this cco is ${b}. A session started now would run the older orchestrator inside the container. Run 'cco build' to rebuild the image, or '${remedy}' to start anyway."
+    # LS-7: the inspection path reports the same fact and lets the run finish.
+    [[ "$enforce" == "true" ]] || { warn "$msg"; return 0; }
+    die "$msg"
+}
+
 # Check global config exists (created by cco init, or migrated by cco update).
 # A legacy user (vault backup present, ~/.cco/.claude not yet populated) must be
 # pointed at 'cco update' — the eager global migration — not 'cco init', which would

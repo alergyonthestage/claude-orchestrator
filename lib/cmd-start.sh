@@ -2969,6 +2969,7 @@ cmd_start() {
     local use_api_key=false
     local dry_run=false
     local dry_run_dump=false
+    local opt_force=false    # --force: the ONE escape from the end-user divergence die (LS-6)
     local opt_chrome=""      # "on" | "off" | "" (unset = read from project.yml)
     local opt_github=""      # "on" | "off" | "" (unset = read from project.yml)
     local opt_docker=""      # "off" | "" (unset = read from project.yml)
@@ -3008,6 +3009,12 @@ cmd_start() {
             --api-key) use_api_key=true; shift ;;
             --dry-run) dry_run=true; shift ;;
             --dump) dry_run_dump=true; shift ;;
+            # §LS-6 — the ONE escape from the CLI↔image divergence refusal. It is
+            # NOT `--yes`: CCO_ASSUME_YES answers a prompt, and the refusal is not
+            # a prompt. Letting the two be interchangeable reopens the exact hole
+            # a single warn-for-everyone was rejected for — a non-interactive
+            # end-user start passing silently on a stale orchestrator.
+            --force) opt_force=true; shift ;;
             # ADR-0059 A2 D23 — answer the start-time pause without env plumbing.
             # It ASSUMES YES, it does not pretend there is no terminal: the message
             # list is still rendered, only the question is skipped. The
@@ -3070,6 +3077,9 @@ Options:
   --enable-config-edit Deprecated alias for --cco-access edit-project (see 'cco
                        start config-editor' for the sanctioned config-editing
                        session)
+  --force              Start even when the image was built by a different cco
+                       release (the divergence refusal is the only thing this
+                       overrides; it is announced, not silenced)
   --dry-run            Show the generated docker-compose without running
   --dump               With --dry-run: persist artifacts to .tmp/ for inspection
   --yes, -y            Answer the start-time pause: show the messages, do not ask
@@ -3163,6 +3173,27 @@ EOF
 
     _start_load_config
     [[ "${CCO_DEBUG:-}" == "1" ]] && echo "[debug] load_config done" >&2
+
+    # ── §LS — does the image this session will run match this cco? ───
+    #
+    # HERE, and not beside `check_image`: `check_image` runs inside
+    # _start_resolve_project, BEFORE `docker.image` is resolved, so a project that
+    # PINS an image would never have had the pinned one checked — and ADR-0060 D7
+    # calls this rule "the only cover for a project that pins docker.image", a claim
+    # that is only true if the check keys on $docker_image. And BEFORE the ADR-0059
+    # gate in _start_launch, so an M3/M4 `warn` is captured and rendered at the
+    # pause rather than scrolling past under the TUI.
+    #
+    # `--dry-run` reaches this line too, deliberately (LS-7): it evaluates and
+    # prints, and does not gate — the divergence is precisely what an inspection is
+    # for. `$dry_run` is what turns enforcement off, and nothing else does.
+    local _ls_enforce=true
+    if $dry_run; then _ls_enforce=false; fi
+    # The remedy is spelled as THIS invocation would be re-run — with the project
+    # name when one was given, without it when cwd-first resolution supplied it —
+    # because a remedy that is not executable as printed is not a remedy.
+    _cco_check_image_divergence "$docker_image" \
+        "cco start${project:+ $project} --force" "$opt_force" "$_ls_enforce"
 
     # Resolve the capability-model knobs (ADR-0036 D2/D3). project_yml is set by
     # _start_resolve_project; the resolved values feed mount generation (step 3+).
