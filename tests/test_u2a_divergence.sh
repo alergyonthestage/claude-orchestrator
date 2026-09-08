@@ -37,6 +37,14 @@
 #   LS-6   `CCO_ASSUME_YES=1` does not swallow the die; `--force` does, and says so
 #   LS-7   `cco new` carries the same outcome as `cco start` (§7's row), and
 #          `--dry-run` evaluates without gating (§5's rule of the same name)
+#   LS-7b  `--dry-run` on the END-USER tier: exit 0, M5's verbatim text as a
+#          `warn`, and THE COMPOSE IS STILL PRODUCED (ruled 2026-09-08)
+#   LS-3b  the mirror of LS-3's trap — OUR OWN oracle unresolvable ⇒ M4 `warn`
+#          and exit 0, on both tiers. A die there is a false FAILURE that fires
+#          on every start until the metadata is repaired
+#   §6.1   M4's `<reason>` is an OPEN set (ruled 2026-09-08). Every route owes
+#          its OWN sentence, asserted on its VALUE and in place: the M4 frame is
+#          identical on all five, so "M4 fired" separates none of them
 #
 # ── What this file deliberately does NOT measure, and why ────────────
 #
@@ -110,10 +118,10 @@
 #
 # §C2 asks that every rule name what must FAIL when its guard is neutralised, and
 # treats any row whose mutation leaves the suite green as an unmeasured guard.
-# Run against a sandbox copy of the tree (never the working tree), 24 mutations
+# Run against a sandbox copy of the tree (never the working tree), 30 mutations
 # were applied one at a time — each neutralising one guard through a name-only
-# redefinition or a Dockerfile edit, never by rewriting a body — and 24 were
-# caught:
+# redefinition, a Dockerfile edit or the deletion of one guard clause, never by
+# rewriting a body — and 30 were caught:
 #
 #   ID-4  LABEL moved above its ARG · `_cco_version` returns empty
 #   P0    the announcement removed
@@ -128,6 +136,22 @@
 #   LS-5  every session is the developer tier · every session is the end-user tier
 #   LS-6  `die` downgraded to a `warn`
 #   LS-7  both of the above, reaching `cco new`
+#   LS-7b the `die` allowed to run on the `--dry-run` path · the inspection made
+#         to RETURN at the divergence (exit 0 and the warn both survive that one
+#         — only the compose assertion falls, which is why it is there)
+#   LS-3b the end-user own-version guard deleted (⇒ a die on an empty operand) ·
+#         the developer own-ref guard deleted (⇒ §6.1 row 2's sentence about a
+#         commit nobody looked up; exit code and warning count do not move)
+#   §6.1  a failed `docker image inspect` not marked unreadable (row 3 collapses
+#         into row 1) · a label holding the literal `unknown` collapsed into
+#         "absent" (row 4 into row 1)
+#
+# Two of those six are recorded because of what stayed GREEN under them: the
+# existing `…_ls7_dry_run_evaluates_without_gating` survives both LS-7b mutations
+# (it drives the developer tier, which never dies), and
+# `…_ls3_an_image_with_no_labels_at_all_is_unknown` survives the row-3 mutation
+# (it asserts the M4 frame, not the reason). Neither was wrong; both are simply
+# blind to the rows above, which is the whole reason those rows are separate.
 
 # ── Fixtures ─────────────────────────────────────────────────────────
 
@@ -179,6 +203,7 @@ _u2a_env() {
     export DOCKER_CALL_LOG="$tmpdir/docker.log"; : > "$DOCKER_CALL_LOG"
     # Defaults for the mock's label store: an image that carries neither label.
     export U2A_LABEL_BUILD_REF="" U2A_LABEL_VERSION="" U2A_LABELS_NULL=0
+    export U2A_ABSENT_IMAGE=""
     # (a) `~/.cco` uncommitted — fires on every start in a fresh hermetic HOME.
     _u2a_hush_git "$HOME/.cco"
     export CCO_IN_CONTAINER=0
@@ -203,6 +228,11 @@ _u2a_project() {
 #     before ID-4 lands). Go's `index` of an untyped nil is a template ERROR, so
 #     real docker exits non-zero with nothing on stdout. Both shapes must
 #     classify `unknown`, which is why the mock can produce either.
+#   U2A_ABSENT_IMAGE — an image name this machine does NOT have: inspecting it
+#     answers with docker's own error on stderr and a non-zero exit. This is §6.1
+#     row 3's stated cause — LS-2 keys on the RESOLVED `docker.image`, so the name
+#     inspected can be one that was never pulled — and it is a DIFFERENT cause from
+#     U2A_LABELS_NULL reaching the same "nothing was read at all" state.
 #   DOCKER_CALL_LOG — one line per invocation, as mocks.sh's docker does.
 #
 # ⚠ It is deliberately RICHER than mocks.sh's `image) exit 0`: a stub weaker than
@@ -252,14 +282,20 @@ case "$1" in
         shift
         [[ "${1:-}" == "inspect" ]] || exit 0
         shift
-        fmt=""
+        fmt=""; img=""
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 --format=*) fmt="${1#--format=}"; shift ;;
                 --format|-f) fmt="${2:-}"; shift 2 ;;
-                *) shift ;;
+                *) [[ -n "$img" ]] || img="$1"; shift ;;
             esac
         done
+        # The image this machine does not have. Answered BEFORE the format branch,
+        # because nothing was read at all — there is no label map to render from.
+        if [[ -n "${U2A_ABSENT_IMAGE:-}" && "$img" == "${U2A_ABSENT_IMAGE}" ]]; then
+            echo "Error: No such image: $img" >&2
+            exit 1
+        fi
         if [[ -z "$fmt" ]]; then
             # No --format: the whole object. With no Labels map the field is JSON
             # `null`, not `{}` — a reader that parses this must see the same shape
@@ -1082,6 +1118,28 @@ test_u2a_ls2_identity_reads_the_resolved_image_not_the_default() {
 # silence (it treated the empty read as agreement) and a `die` (it treated an
 # unanswered question as a proven divergence).
 
+# M4 with its `<reason>` substituted. Verbatim from §6, so a test that names a
+# route names the whole sentence §6.1 owes for it.
+# Usage: _u2a_m4 <image> <reason>
+_u2a_m4() {
+    printf "cannot verify that '%s' matches this cco: %s. Run 'cco build' to re-establish the image's identity." \
+        "$1" "$2"
+}
+
+# The `<reason>` half, asserted ON ITS VALUE and in place — never on the mere fact
+# that M4 fired. §6.1 rules the set OPEN and forbids reusing the nearest existing
+# reason for a new route, so every route below states which sentence it owes; a
+# route that fires with another route's text is reporting something that did not
+# happen, and the M4 frame alone cannot tell the two apart.
+# Usage: _u2a_assert_m4_reason <label> <image> <reason> <output>
+_u2a_assert_m4_reason() {
+    local label="$1" image="$2" reason="$3" out="$4"
+    _u2a_assert_m4 "$label" "$image" "$out" || return 1
+    _u2a_contains "$out" "$(_u2a_m4 "$image" "$reason")" \
+        || { fail "$label: M4's <reason> must be §6.1's, verbatim and in place — expected:"$'\n'"  $(_u2a_m4 "$image" "$reason")"$'\n'"got:"$'\n'"$(_u2a_strip_ansi "$out")"; return 1; }
+    return 0
+}
+
 # The invariant half of M4, asserted for every unresolvable shape.
 # Usage: _u2a_assert_m4 <label> <image> <output>
 _u2a_assert_m4() {
@@ -1169,6 +1227,195 @@ test_u2a_ls3_two_unknown_refs_are_never_agreement() {
     assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
         "LS-3: 'unknown' is never equal to anything, INCLUDING itself — a string compare here reports agreement and says nothing at all; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
     _u2a_assert_m4 "LS-3 (unknown == unknown)" "claude-orchestrator:latest" "$U2A_OUT" || return 1
+    return 0
+}
+
+# ── §6.1 — M4's `<reason>`, an OPEN set ──────────────────────────────
+#
+# LS-3 above measures the CLASS: `unknown` is a warn, never silence and never a
+# die. What it cannot measure is whether the sentence describes what actually
+# happened, and §6.1 was ruled on 2026-09-08 precisely because it did not: the
+# message table first wrote `<reason> ∈ {two strings}` over a rule that reaches
+# `unknown` by FIVE routes, so three of them would have been reported with a
+# sentence that is factually false. ⭐ A named list is a lower bound — the class
+# this repo keeps paying for.
+#
+# Every test below therefore asserts the reason's VALUE, in place, through
+# `_u2a_assert_m4_reason`. The M4 frame is identical on all five routes, so a test
+# that only asked whether M4 fired would pass on every one of them while the user
+# read the wrong cause — and for two of these routes the wrong cause is not a
+# nuance: "commit <sha> is not in this repository" tells an operator to go looking
+# at his history when the truth is that THIS cco could not say who it is.
+
+test_u2a_m4_reason_an_unreadable_image_is_named_as_unread() {
+    # §6.1 row 3 — `docker image inspect` failed outright, so NOTHING was read.
+    # Reachable exactly because LS-2 keys on the RESOLVED `docker.image`: a project
+    # may pin an image this machine has never pulled, and then the read has no
+    # label map to be missing a key from. The two states are not the same fact and
+    # do not owe the same sentence.
+    #
+    # ⚠ What breaks this test: reading a FAILED inspect as an answer — i.e. not
+    # marking the read unreadable — which collapses row 3 into row 1 and reports
+    # "the image carries no cco.build-ref label" about an image that was never
+    # read. Exit code and warning count are unchanged by that mutation; only the
+    # reason's value moves, which is why this row is asserted on the value.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    local absent="cco-absent-image:9.9.9"
+    _u2a_project "$tmpdir" "pinned-proj" "$absent"
+    export U2A_ABSENT_IMAGE="$absent"
+
+    # Fixture soundness, both directions: the mock must refuse THIS name and still
+    # answer for another. A mock broken outright would satisfy the reason assertion
+    # for a reason that has nothing to do with the pin being resolved.
+    "$U2A_MOCKBIN/docker" image inspect "$absent" --format '{{index .Config.Labels "cco.version"}}' >/dev/null 2>&1 \
+        && { fail "fixture broken: the mock still answers for '$absent', so nothing is unreadable here"; return 1; }
+    "$U2A_MOCKBIN/docker" image inspect "some-other-image" --format '{{index .Config.Labels "cco.version"}}' >/dev/null 2>&1 \
+        || { fail "fixture broken: the mock refuses EVERY image, so 'this one could not be read' measures the mock"; return 1; }
+
+    _u2a_cco "$REPO_ROOT" start pinned-proj
+    assert_equals "0" "$U2A_RC" \
+        "§6.1 row 3: an unreadable image is 'unknown', which is a warn — never a die; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "§6.1 row 3: exactly one warning; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "§6.1 row 3 (inspect failed)" "$absent" \
+        "'$absent' could not be read (docker image inspect failed)" "$U2A_OUT" || return 1
+    # …and NOT the sentence for a label that is merely missing. That one asserts
+    # something about the image's contents, which nobody here has seen.
+    _u2a_contains "$U2A_OUT" "the image carries no cco.build-ref label" \
+        && { fail "§6.1 row 3: an image that could not be READ must not be reported as an image whose LABEL is absent — the second sentence claims a reading that never happened; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    return 0
+}
+
+test_u2a_m4_reason_a_build_ref_label_holding_unknown_says_so() {
+    # §6.1 row 4 — the label is PRESENT and holds the literal `unknown`: an image
+    # built by a cco that had no git (Appendix A row 5). The image answered; its
+    # answer was "I could not say". Reporting that as "carries no label" describes
+    # a different image, and reporting it as agreement is row 12's false success.
+    #
+    # ⚠ What breaks this test: collapsing the literal `unknown` into the absent
+    # case (dropping the `unknown` label-state so it takes row 1's arm), or letting
+    # it fall through to the commit lookup, which then reports §6.1 row 2 —
+    # "commit unknown is not in this repository" — about a commit nobody named.
+    # Both leave the exit code and the warning count exactly as they are.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+    export U2A_LABEL_BUILD_REF="unknown" U2A_LABEL_VERSION="" U2A_LABELS_NULL=0
+    _u2a_assert_mock_labels "unknown" "" || return 1
+
+    # THIS cco's own ref must be resolvable, or the run reaches row 5 instead and
+    # the test measures a route it did not mean to.
+    local mine; mine=$(_u2a_build_ref_of "$REPO_ROOT")
+    [[ -n "$mine" && "$mine" != "unknown" ]] \
+        || { fail "fixture broken: this tree's own build ref is '${mine:-<empty>}' — row 4 needs a resolvable one, or row 5 fires first"; return 1; }
+
+    _u2a_cco "$REPO_ROOT" start test-proj
+    assert_equals "0" "$U2A_RC" \
+        "§6.1 row 4: a label holding the literal 'unknown' is 'unknown' — a warn, never a die; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "§6.1 row 4: exactly one warning — and never SILENCE, which is what comparing the two literals would produce; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "§6.1 row 4 (label is 'unknown')" "claude-orchestrator:latest" \
+        "the image's cco.build-ref label is 'unknown'" "$U2A_OUT" || return 1
+    _u2a_contains "$U2A_OUT" "the image carries no cco.build-ref label" \
+        && { fail "§6.1 row 4: the label is PRESENT — reporting it as absent misdescribes the image that was read; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    return 0
+}
+
+# ── LS-3b — the mirror of LS-3's trap: OUR OWN oracle is the unresolvable one ──
+#
+# §6.1's last route, and the only one that changes an OUTCOME rather than a
+# sentence. LS-3 forbids reading `unknown == unknown` as agreement — a false
+# SUCCESS, a guard that never fires. Here the same unresolvability sits on this
+# cco's side of the comparison, and the naive reading is a false FAILURE: an empty
+# version compared for inequality against a present label is always unequal, so
+# the end-user tier `die`s on EVERY start until the package metadata is repaired.
+# LS-5's row 4 already ruled the behaviour — "Either / any / unresolvable ⇒ warn
+# M4, never die, never silence"; §6.1's last row is what makes that rule reachable
+# in the text.
+
+test_u2a_ls3b_an_unresolvable_own_version_warns_instead_of_dying() {
+    # §7's LS-3b row. The end-user tier, with `_cco_version` forced empty by one of
+    # the three routes §6.1 names: a `package.json` with no `.version` key. (The
+    # other two — no `package.json`, no `jq` — reach the same producer's same empty
+    # answer; this one is the one a fixture can create without removing a binary
+    # from PATH.)
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+    local npm; npm=$(_u2a_npm_root "$tmpdir")
+    _u2a_enduser_fixture "$tmpdir" || return 1
+
+    # ⚠ CONTROL, and it is load-bearing: this fixture DIES while the version
+    # resolves (LS-5a). Without it, "exit 0" below is a claim about a die that was
+    # never reachable — the shape a silent binary passes.
+    _u2a_cco "$npm" start test-proj
+    [[ "$U2A_RC" -eq 1 ]] \
+        || { fail "control: this fixture must die while the CLI version resolves (LS-5a), or 'unresolvable ⇒ no die' measures nothing; got rc=$U2A_RC:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+
+    # Now remove ONLY this cco's own answer. The image side is untouched: its
+    # `cco.version` label still reads 0.6.0, so a comparison still has one operand
+    # and the inequality is still true — which is exactly the trap.
+    printf '{ "name": "@claude-orchestrator/cco" }\n' > "$npm/package.json"
+    local own; own=$(_u2a_version_of "$npm")
+    assert_equals "" "$own" \
+        "fixture broken: _cco_version must produce NOTHING for a package.json with no .version key, or this route is not being exercised" || return 1
+    _u2a_assert_mock_labels "" "0.6.0" || return 1
+
+    : > "$DOCKER_CALL_LOG"
+    _u2a_cco "$npm" start test-proj
+    assert_equals "0" "$U2A_RC" \
+        "LS-3b: an unresolvable OWN version is 'unknown' — a warn, exit 0. A die here is a false FAILURE that fires on every start until the package metadata is repaired; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "LS-3b: exactly one warning; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "LS-3b (own version unresolvable)" "claude-orchestrator:latest" \
+        "this cco cannot resolve its own version" "$U2A_OUT" || return 1
+    # M5 must be nowhere: the comparison was never made, so nothing was proven to
+    # diverge. A guard that reports a divergence it did not measure is the mirror
+    # of one that reports an agreement it did not measure.
+    _u2a_contains "$U2A_OUT" "was built by cco 0.6.0" \
+        && { fail "LS-3b: M5 fired on a comparison with an empty operand — the false FAILURE §6.1's last row exists to forbid; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+    return 0
+}
+
+test_u2a_ls3b_an_unresolvable_own_build_ref_is_the_developer_twin() {
+    # LS-3b's developer-tier twin. `_cco_build_ref` is fail-safe and answers the
+    # literal `unknown` (a worktree whose gitdir has gone; git absent from PATH),
+    # and the image's label here is a perfectly good ref — so the missing operand
+    # is unambiguously OURS.
+    #
+    # ⚠ What breaks this test, and it moves NEITHER the exit code NOR the warning
+    # count: dropping the own-ref guard. The run then takes the label's sha to the
+    # commit lookup, which fails (this fake root's `.git` points nowhere) and
+    # reports §6.1 row 2 — "commit dead6ee is not in this repository (rebased, or a
+    # shallow clone)". Still a warn, still exit 0, and factually false about what
+    # happened: it sends the operator to inspect a history when the truth is that
+    # this cco could not state its own identity. Only the reason's VALUE separates
+    # the two.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+
+    local root="$tmpdir/detached-worktree"
+    _u2a_fake_root "$root" "0.6.0" gitfile || return 1
+    local own; own=$(_u2a_build_ref_of "$root")
+    assert_equals "unknown" "$own" \
+        "fixture broken: this tree's own build ref must be unresolvable for the twin to exist" || return 1
+
+    # The image's side is RESOLVABLE — that is the whole difference from LS-3's
+    # `unknown == unknown` test, which has no resolvable operand at all.
+    export U2A_LABEL_BUILD_REF="main@dead6ee" U2A_LABEL_VERSION="" U2A_LABELS_NULL=0
+    _u2a_assert_mock_labels "main@dead6ee" "" || return 1
+
+    _u2a_cco "$root" start test-proj
+    assert_equals "0" "$U2A_RC" \
+        "LS-3b (developer): an unresolvable own build ref is a warn, never a die; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "LS-3b (developer): exactly one warning; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    _u2a_assert_m4_reason "LS-3b (own build ref unresolvable)" "claude-orchestrator:latest" \
+        "this cco cannot resolve its own build ref" "$U2A_OUT" || return 1
+    _u2a_contains "$U2A_OUT" "is not in this repository" \
+        && { fail "LS-3b (developer): the label's commit was never looked up — reporting it as unreachable blames the repository for this cco's own missing identity; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
     return 0
 }
 
@@ -1574,6 +1821,82 @@ test_u2a_ls7_dry_run_evaluates_without_gating() {
         && { fail "LS-7: the inspection path must not gate (D8) — it asked a question the real run's own gate already owns; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
     _u2a_contains "$U2A_OUT" "was built from $ref_a" \
         || fail "LS-7: --dry-run must still EVALUATE and PRINT the divergence — an inspection that hides the one thing being inspected is worse than one that asks; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    return 0
+}
+
+# The dump directory a `--dry-run --dump` announces, read back out of its own
+# output — the same line tests/helpers.sh' run_cco parses, asked of the transcript
+# a fake-root run produces.
+# Usage: _u2a_dump_dir <output>
+_u2a_dump_dir() {
+    _u2a_strip_ansi "${1:-}" | sed -n 's|.*Generated files available at: \(.*\)/|\1|p' | tail -1
+}
+
+test_u2a_ls7b_dry_run_on_the_end_user_tier_still_prints_the_compose() {
+    # §7's LS-7b row, ruled 2026-09-08 at U2a's implementation gate. §5's LS-7 was
+    # written against the interactive pause and left the `die` unstated; the ruling
+    # settles it — under `--dry-run` the end-user tier emits M5's VERBATIM text as
+    # a `warn` and the run continues (exit 0), while the real launch still dies.
+    #
+    # ⚠ The existing dry-run test drives the DEVELOPER tier, which never dies, so
+    # it cannot see this rule at all: its exit 0 is free. This one is the end-user
+    # tier, where exit 0 has to be won.
+    #
+    # 🔴 The clause that discriminates is the LAST one. An exit-code-only test
+    # passes if the `die` is merely moved later — and the harm the ruling names is
+    # not the exit code, it is that the identity check sits ~1200 lines before the
+    # compose is generated, so a die there leaves the inspection with NO OUTPUT AT
+    # ALL, for exactly the end user with a stale image who has most reason to look.
+    # So the compose itself is asserted, not the status of the run that made it.
+    #
+    # ⚠ What breaks this test: letting the `die` run on the `--dry-run` path
+    # (enforcement not turned off for an inspection) — exit 1 and no compose. And,
+    # independently of the exit code: returning from the dry-run as soon as a
+    # divergence is found, which keeps exit 0 and the warning and produces no
+    # compose. The last assertion is the only one that fails on the second.
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    _u2a_env "$tmpdir"
+    _u2a_project "$tmpdir" "test-proj"
+    local npm cli
+    npm=$(_u2a_npm_root "$tmpdir")
+    _u2a_enduser_fixture "$tmpdir" || return 1
+    cli="$U2A_CLI_VERSION"
+
+    # ⚠ CONTROL: the REAL launch dies on this very fixture. "--dry-run exits 0" is
+    # otherwise a statement about a gate that was never there — and this is the one
+    # half of the ruling that must stay true (`--force` remains the only escape;
+    # a dry-run launches nothing, so it cannot start a session on a divergent image).
+    _u2a_cco "$npm" start test-proj
+    [[ "$U2A_RC" -eq 1 ]] \
+        || { fail "control: the real 'cco start' must die on this fixture (LS-5a), or the dry-run's exemption exempts nothing; got rc=$U2A_RC:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")"; return 1; }
+
+    : > "$DOCKER_CALL_LOG"
+    _u2a_cco "$npm" start test-proj --dry-run --dump
+    assert_equals "0" "$U2A_RC" \
+        "LS-7b: the inspection path must not die — the divergence is precisely what the inspection is for; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+
+    # M5's text, VERBATIM and whole: the ruling changes the level and the exit
+    # code, and nothing else. A dry-run that paraphrased would be describing a
+    # different session from the one the real start refuses.
+    _u2a_contains "$U2A_OUT" "the image 'claude-orchestrator:latest' was built by cco 0.6.0, but this cco is $cli. A session started now would run the older orchestrator inside the container. Run 'cco build' to rebuild the image, or 'cco start test-proj --force' to start anyway." \
+        || fail "LS-7b: --dry-run must emit M5's text verbatim — the same fact the real launch refuses on; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    # …and at level `warn`. Level is the other half of the ruling: a `note` would
+    # put the one thing being inspected below the threshold the reader scans.
+    assert_equals "1" "$(_u2a_warn_total "$U2A_OUT")" \
+        "LS-7b: M5 under --dry-run is a WARN, and exactly one; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+
+    # Nothing was launched. That is what makes exit 0 safe here, and it is the
+    # reason `--force` is untouched as the only escape.
+    _u2a_docker_composed \
+        && { fail "LS-7b: an inspection must launch nothing — a dry-run that reaches 'docker compose' has started a session on a divergent image:"$'\n'"$(cat "$DOCKER_CALL_LOG")"; return 1; }
+
+    # 🔴 The compose is still produced. This is the assertion the row exists for.
+    local dump; dump=$(_u2a_dump_dir "$U2A_OUT")
+    [[ -n "$dump" ]] \
+        || fail "LS-7b: the dry-run announced no generated files at all — the die's harm, verbatim: the inspection returns only the error:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+    assert_valid_compose "$dump/.cco/docker-compose.yml" || return 1
+    assert_file_contains "$dump/.cco/docker-compose.yml" "image: claude-orchestrator:latest" \
+        || return 1
     return 0
 }
 
