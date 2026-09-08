@@ -111,7 +111,14 @@ EOF
     # incident behind FI-86. The build ref and REPO_ROOT together are what discriminate.
     # `_cco_build_ref` is fail-safe: no git, no repo or a detached HEAD degrade to a
     # legible marker rather than breaking the build.
-    info "Building '$IMAGE_NAME' from $(_cco_build_ref) ($REPO_ROOT)"
+    #
+    # Read ONCE. The announcement and the build-arg below are two consumers of one
+    # answer, and `_cco_build_ref` shells out to git: two calls could in principle
+    # return different strings (a commit landing between them), so the ref cco
+    # ANNOUNCES would not be the ref it BAKES — a divergence invisible from either
+    # side, in the one message whose whole job is to say which tree is being built.
+    local build_ref; build_ref="$(_cco_build_ref)"
+    info "Building '$IMAGE_NAME' from $build_ref ($REPO_ROOT)"
 
     # Bake the Claude Code channel/version default into the image. Precedence:
     # the one-off --claude-version flag, else the ~/.cco/claude-version config
@@ -121,7 +128,19 @@ EOF
 
     # Build provenance (V1-F3 ≡ V5-8). `.git/` is excluded from the build context
     # (.dockerignore), so the Dockerfile cannot derive this — it must be passed in.
-    build_args+=(--build-arg "CCO_BUILD_REF=$(_cco_build_ref)")
+    build_args+=(--build-arg "CCO_BUILD_REF=$build_ref")
+
+    # The second identity field (§ID-4): the CLI version that produced this image.
+    # It comes from the SINGLE producer — never a second reader of package.json,
+    # which is how `cco --version`, `cco whoami` and the session marker came to
+    # answer the same question three different ways. `_cco_version` deliberately
+    # prints NOTHING when it cannot answer (no package.json, no jq) and leaves the
+    # rendering to its caller; here the rendering is the same fail-safe marker
+    # CCO_BUILD_REF uses, so a label that cannot name a version says so in the
+    # value rather than by being empty — and the launch classifier reads `unknown`
+    # as "no answer", never as agreement with another `unknown`.
+    local cco_version; cco_version="$(_cco_version)"
+    build_args+=(--build-arg "CCO_VERSION=${cco_version:-unknown}")
 
     if [[ -n "$cc_version" ]]; then
         build_args+=(--build-arg "CLAUDE_CODE_VERSION=$cc_version")
