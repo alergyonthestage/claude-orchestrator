@@ -641,9 +641,11 @@ _cco_divergence_class() {
     # does not change the answer. Reported before the tiers split, so the two
     # cannot drift into two spellings of one fact.
     if [[ "$state" == "unreadable" ]]; then
-        # The reason does not repeat the image name — M4's own frame already
-        # names it, and a sentence that says it twice reads as two facts.
-        printf 'unknown\t%s\tit could not be read (docker image inspect failed)\t\t\n' "$tier"
+        # §6.1 row 3, verbatim. It names the image again even though M4's frame
+        # already did: §6 is the contract, and a reason paraphrased at the call
+        # site is a reason no test can pin.
+        printf 'unknown\t%s\t'"'"'%s'"'"' could not be read (docker image inspect failed)\t\t\n' \
+            "$tier" "$image"
         return 0
     fi
 
