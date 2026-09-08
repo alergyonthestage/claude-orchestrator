@@ -493,9 +493,17 @@ check_image() {
 # ═══════════════════════════════════════════════════════════════════════
 
 # Read BOTH identity labels of <image> in ONE `docker image inspect`.
-# Prints a single record: "<cco.build-ref>\t<cco.version>". Either field is EMPTY
-# when the image does not carry that label, and an image that cannot be read at all
-# yields two empty fields.
+# Prints a single record: "<cco.build-ref>\t<cco.version>\t<read-state>".
+# Either label field is EMPTY when the image does not carry that label.
+#
+# <read-state> is `ok` or `unreadable`, and it exists because the two shapes are
+# NOT the same fact even though they produce the same empty fields: an image that
+# is not on this machine (reachable exactly because LS-2 keys on the RESOLVED
+# `docker.image`, which a project may pin to something never built here) carries
+# no answer because nothing was read, while an image whose Labels map simply lacks
+# the key carries no answer because nothing was written. Both are `unknown`; only
+# the REASON differs, and a reason that misdescribes what was observed sends the
+# reader looking in the wrong place.
 #
 # 🔴 NEVER `docker run` (LS-1). Inside a cco session `docker run` returns rc 0 with
 # EMPTY stdout — only the exit code crosses the proxy (FI-82) — and without
@@ -505,19 +513,23 @@ check_image() {
 # as agreement. `docker image inspect` returns real output from both the host and a
 # session, which is why the identity lives in a LABEL at all.
 #
-# ALWAYS returns 0: the caller's question is "what does the image say about
-# itself", and "nothing" is an answer the classifier is built to receive. A
-# non-zero here would make an unreadable image an ERROR rather than an `unknown`.
+# ALWAYS returns 0, and reports the failure in the RECORD rather than in the exit
+# status: the caller's question is "what does the image say about itself", and
+# "nothing" is an answer the classifier is built to receive. A non-zero here would
+# make an unreadable image an ERROR — and worse, every caller reads this through
+# `x=$(…)`, where under `set -e` a non-zero substitution aborts the verb.
 _cco_image_identity() {
-    local image="${1:-}" out="" ref="" ver=""
-    if [[ -n "$image" ]] && command -v docker >/dev/null 2>&1; then
+    local image="${1:-}" out="" ref="" ver="" state="ok"
+    if [[ -z "$image" ]] || ! command -v docker >/dev/null 2>&1; then
+        state="unreadable"
+    else
         # ONE call, both labels, tab-separated. A missing key on a present Labels
         # map renders empty; a NIL Labels map (every image built before ID-4
         # landed) makes Go's `index` fail the template, so docker exits non-zero
         # with nothing on stdout — both shapes must arrive here as "no answer".
         out=$(docker image inspect "$image" \
                   --format '{{index .Config.Labels "cco.build-ref"}}'$'\t''{{index .Config.Labels "cco.version"}}' \
-                  2>/dev/null) || out=""
+                  2>/dev/null) || { out=""; state="unreadable"; }
     fi
     out=${out%%$'\n'*}
     ref=${out%%$'\t'*}
@@ -527,7 +539,7 @@ _cco_image_identity() {
     # already carries, so exactly one shape reaches the classifier.
     [[ "$ref" == "<no value>" ]] && ref=""
     [[ "$ver" == "<no value>" ]] && ver=""
-    printf '%s\t%s\n' "$ref" "$ver"
+    printf '%s\t%s\t%s\n' "$ref" "$ver" "$state"
 }
 
 # The paths whose change makes a rebuild owed: every prefix the `Dockerfile`
@@ -610,11 +622,30 @@ _cco_path_bakes() {
 # Usage: _cco_divergence_class <image>
 _cco_divergence_class() {
     local image="${1:-}"
-    local ident ref ver prov
+    local ident ref ver state prov
     ident=$(_cco_image_identity "$image")
-    ref=${ident%%$'\t'*}
-    ver=${ident#*$'\t'}
+    # `_peel_tab`, never `IFS=$'\t' read`: tab is WHITESPACE to `read`, which
+    # collapses adjacent delimiters and silently drops empty MIDDLE fields — and an
+    # image with a build ref but no version label emits exactly that record
+    # ("<ref>\t\tok"), so `read` would hand `ok` to $ver and leave $state empty.
+    _peel_tab "$ident" ref ver state
     prov=$(_cco_install_provenance)
+
+    # Which oracle applies. `unknown` provenance fails SAFE to the end-user tier:
+    # an installation cco cannot classify is not one to hand the developer's
+    # silent-on-docs treatment to.
+    local tier=enduser
+    [[ "$prov" == "clone" ]] && tier=developer
+
+    # The read failed outright, so NEITHER oracle has anything to say and the tier
+    # does not change the answer. Reported before the tiers split, so the two
+    # cannot drift into two spellings of one fact.
+    if [[ "$state" == "unreadable" ]]; then
+        # The reason does not repeat the image name — M4's own frame already
+        # names it, and a sentence that says it twice reads as two facts.
+        printf 'unknown\t%s\tit could not be read (docker image inspect failed)\t\t\n' "$tier"
+        return 0
+    fi
 
     # `unknown` in a LABEL is not an identity — it is this design's own marker for
     # "the cco that built me could not answer". Collapse it into the same "no
@@ -627,7 +658,7 @@ _cco_divergence_class() {
     [[ -z "$ver" ]] && ver_state="absent"
     [[ "$ver" == "unknown" ]] && ver_state="unknown"
 
-    if [[ "$prov" == "clone" ]]; then
+    if [[ "$tier" == "developer" ]]; then
         # ── Developer tier ───────────────────────────────────────────
         case "$ref_state" in
             absent)  printf 'unknown\tdeveloper\tthe image carries no cco.build-ref label\t\t\n'; return 0 ;;
@@ -731,7 +762,11 @@ _cco_check_image_divergence() {
 
     local rec class tier a b c
     rec=$(_cco_divergence_class "$image")
-    IFS=$'\t' read -r class tier a b c <<< "$rec"
+    # Same rule as above, for the same reason — and here it is prophylactic rather
+    # than corrective: the classifier's empty fields are all TRAILING today, which
+    # `read` survives, so a future record with an empty middle field would break
+    # this parse silently rather than loudly.
+    _peel_tab "$rec" class tier a b c
 
     case "$class" in
         agree)
