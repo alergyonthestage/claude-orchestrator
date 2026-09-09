@@ -35,8 +35,10 @@
 #   LS-5a  end-user tier + version divergence ⇒ exit 1, naming `--force`
 #   LS-5b  developer tier + the SAME image  ⇒ exit 0
 #   LS-6   `CCO_ASSUME_YES=1` does not swallow the die; `--force` does, and says so
-#   LS-7   `cco new` carries the same outcome as `cco start` (§7's row), and
-#          `--dry-run` evaluates without gating (§5's rule of the same name)
+#   LS-2b  `cco new` carries the same outcome as `cco start` — LS-2's second
+#          sentence, the shared helper. (Called LS-7 in §7 until 2026-09-09,
+#          when the ID collision with §5's `--dry-run` rule was corrected.)
+#   LS-7   `--dry-run` evaluates and prints, and does not pause
 #   LS-7b  `--dry-run` on the END-USER tier: exit 0, M5's verbatim text as a
 #          `warn`, and THE COMPOSE IS STILL PRODUCED (ruled 2026-09-08)
 #   LS-3b  the mirror of LS-3's trap — OUR OWN oracle unresolvable ⇒ M4 `warn`
@@ -135,7 +137,7 @@
 #   LS-4  `lib/` declared no-bake · a `COPY` the classifier does not declare
 #   LS-5  every session is the developer tier · every session is the end-user tier
 #   LS-6  `die` downgraded to a `warn`
-#   LS-7  both of the above, reaching `cco new`
+#   LS-2b both of the above, reaching `cco new`
 #   LS-7b the `die` allowed to run on the `--dry-run` path · the inspection made
 #         to RETURN at the divergence (exit 0 and the warn both survive that one
 #         — only the compose assertion falls, which is why it is there)
@@ -1925,10 +1927,10 @@ test_u2a_ls6_force_is_the_escape_and_announces_itself() {
     return 0
 }
 
-# ── LS-7 — the twin verb, and the inspection path ────────────────────
+# ── LS-2b + LS-7 — the twin verb, and the inspection path ────────────
 
-test_u2a_ls7_cco_new_carries_the_same_divergence_outcome() {
-    # §7's LS-7 row. D9's rule, learned by amendment: two copies is how the twin
+test_u2a_ls2b_cco_new_carries_the_same_divergence_outcome() {
+    # §7's LS-2b row. D9's rule, learned by amendment: two copies is how the twin
     # verb keeps the defect. `cco new` reaches the same launch with the same image
     # and must reach the same answer — a helper called only from `cmd_start`
     # leaves `cco new` silent, and an end user starting a temporary session on a
@@ -1950,11 +1952,11 @@ test_u2a_ls7_cco_new_carries_the_same_divergence_outcome() {
     : > "$DOCKER_CALL_LOG"
     _u2a_cco "$npm" new --repo "$CCO_DUMMY_REPO" --name u2a-tmp
     assert_equals "1" "$U2A_RC" \
-        "LS-7: 'cco new' must reach the same outcome as 'cco start' — one helper, called from both; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+        "LS-2b: 'cco new' must reach the same outcome as 'cco start' — one helper, called from both; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
     _u2a_docker_composed \
-        && { fail "LS-7: 'cco new' launched a session on a divergent image — the twin verb kept the defect:"$'\n'"$(cat "$DOCKER_CALL_LOG")"; return 1; }
+        && { fail "LS-2b: 'cco new' launched a session on a divergent image — the twin verb kept the defect:"$'\n'"$(cat "$DOCKER_CALL_LOG")"; return 1; }
     _u2a_contains "$U2A_OUT" "was built by cco 0.6.0, but this cco is $cli." \
-        || fail "LS-7: 'cco new' must render the SAME message (M5), not a variant of its own; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
+        || fail "LS-2b: 'cco new' must render the SAME message (M5), not a variant of its own; got:"$'\n'"$(_u2a_strip_ansi "$U2A_OUT")" || return 1
     return 0
 }
 

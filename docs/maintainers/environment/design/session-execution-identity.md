@@ -723,6 +723,12 @@ reuse of the nearest existing one.
 Read: *the guard's observation* → *the mutation that neutralises it* → *what must fail*. Any row
 whose mutation leaves the suite green is an unmeasured guard.
 
+⚠ **Two row IDs were corrected 2026-09-09**, after the implementation found them naming the wrong
+rules. The `cco new` row was labelled **LS-7** while §5's LS-7 is the `--dry-run` rule — two rules
+under one ID, the collision this document already warns about for `H<n>`. The `cco new` row is now
+**LS-2b**, where it belongs (LS-2's second sentence, the shared helper), and **LS-7** now names the
+rule §5 gives it. A reference to *"§7's LS-7"* written before this date means LS-2b.
+
 | Rule | The observation a test makes | Neutralise the guard by… | What must then fail |
 |---|---|---|---|
 | **ID-1** | with a session live, `<state>/cco/running/<project>` contains `version=<package.json .version>`, non-empty | restoring `version=${CCO_VERSION:-}` at `lib/utils.sh:318` | the field is empty. ⚠ **This test fails on today's tree — that is the proof it discriminates** |
@@ -742,11 +748,12 @@ whose mutation leaves the suite green is an unmeasured guard.
 | **LS-3** | image with **no** labels ⇒ exactly one `warn` (M4); **not** silence and **not** `die` | comparing the two literal `unknown` strings for equality | silence — row 12's false success, verbatim |
 | **LS-4a** | label = commit A; HEAD = A + a commit touching only `docs/maintainers/**` ⇒ **zero** messages, exit 0 | replacing the path-class diff with ref equality | a message fires. ⚠ **Worked example**: on this machine `930918c..HEAD` is 8 commits touching three documentation files — §6.2's currently-specified predicate would fire a **false alarm on the very tree it is written on** |
 | **LS-4b** | label = commit A; HEAD = A + a commit touching `lib/` ⇒ exactly one `warn` | declaring `lib/` no-bake | silence on the case that motivated the whole design |
-| **LS-4c** | static lint: every `COPY <src>` in the `Dockerfile` (excluding `--from=`) is covered by `_cco_baked_paths()`, and every declared prefix appears in the `Dockerfile` | adding `COPY scripts/ /opt/cco/scripts/` without updating the classifier | the lint — the guard cannot silently narrow |
+| **LS-4c** | static lint: every `COPY <src>` in the `Dockerfile` (excluding `--from=`) is covered by `_cco_baked_paths()`, and every declared prefix appears in the `Dockerfile` — ⚠ **except `Dockerfile` itself**, which bakes (a change to it rebuilds everything) but is never a `COPY` source, so the reverse half must exempt it by name or it can never pass | adding `COPY scripts/ /opt/cco/scripts/` without updating the classifier | the lint — the guard cannot silently narrow |
 | **LS-5a** | provenance forced `npm`, `cco.version` = 0.6.0, CLI = 0.7.0 ⇒ **exit 1**, message names `--force` | downgrading the end-user tier to `warn` | exit 0 — the roadmap's *"a divergent session should be blocked"* becomes decorative |
-| **LS-5b** | provenance `clone`, same divergence ⇒ **exit 0** with a `warn` | applying the `die` to both tiers | CT1/CT3 become `--force` workflows — the shape ADR-0060 D7 explicitly declined, and the shape that would have made FI-85's closure impossible |
+| **LS-5b** | provenance `clone`, same divergence ⇒ **exit 0**. ⚠ *what* it emits is the DEVELOPER oracle's answer, not the version's — the tier never reads `cco.version`. A `warn` appears only if the build-ref oracle is itself unresolvable or divergent; build it that way and say so. **The load-bearing assertion is the absent `die`** | applying the `die` to both tiers | CT1/CT3 become `--force` workflows — the shape ADR-0060 D7 explicitly declined, and the shape that would have made FI-85's closure impossible |
 | **LS-6** | `CCO_ASSUME_YES=1 cco start <p>` on the end-user divergence ⇒ **still exit 1** | letting the gate/`ASSUME_YES` swallow the `die` | exit 0 — GC-1 option (B)'s named hole reappears |
-| **LS-7** | the same divergence produces the same outcome under `cco new` | calling the helper only from `cmd_start` | `cco new` is silent — D9's *"the twin verb keeps the defect"* |
+| **LS-7** | `--dry-run` on the DEVELOPER tier evaluates and prints, and does not pause | making `--dry-run` take the gate | the inspection path is more interactive than the real one (ADR-0059 D8) |
+| **LS-2b** | the same divergence produces the same outcome under `cco new` | calling the helper only from `cmd_start` | `cco new` is silent — D9's *"the twin verb keeps the defect"* |
 | **LS-7b** 🆕 | `--dry-run` on the end-user divergence: **exit 0**, M5's verbatim text present as a `warn`, **and the compose is still printed** | letting the `die` run on the `--dry-run` path | the compose never appears — the inspection returns only the error, for the one user with most reason to inspect |
 | **LS-3b** 🆕 | with `_cco_version` forced empty (no `.version` key) on the end-user tier: exactly one `warn` (M4, reason *"this cco cannot resolve its own …"*), **exit 0** | comparing the empty CLI version against the label for inequality | **`die` on a false FAILURE** — the mirror of LS-3's false success, and it fires on every start until the package metadata is repaired |
 | **CS-1** | `/run/cco/session.env`'s `harness_started_on` equals `basename $(readlink ~/.local/bin/claude)` at boot | not writing the record | `cco whoami`'s `started on` reads `unknown` |
