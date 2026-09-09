@@ -504,7 +504,13 @@ rather than in `_start_launch` would gate `--dry-run` too, against D8.
 own two strings — `Overwrite '<image>' anyway? [S/a]: ` for a run with warnings, and an **empty**
 clean-run prompt (D28) — and inherits every other property of the gate unchanged: D10's default-to-go
 `[S/a]`, D11's tty gate and `CCO_NONINTERACTIVE=1`, D17's grouping, D18's print-exactly-once, D22's
-levels, D23's `CCO_ASSUME_YES=1` (the env spelling — `cco build` carries no `--yes` flag of its own).
+levels, and D23's `CCO_ASSUME_YES=1` — including its flag spelling **`--yes` / `-y`**, which
+`cco build` gains in this same unit and for D27's own reason: a user who learned the flag on one gated
+verb will type it on the other, and `Unknown option` is the wrong answer to that. The two opt-outs stay
+distinct here as everywhere — `CCO_NONINTERACTIVE=1` says *there is nobody there*, `--yes` says
+*somebody is there and has already answered* — and neither reaches the launch-boundary refusal, which
+is not a prompt and takes only `--force`
+([ADR-0060 A7](../../engineering/decisions/0060-developer-execution-mode.md#amendments)).
 
 The empty clean prompt is passed **explicitly**, and the parameter is read with `${2-…}` rather than
 `${2:-…}`: `:-` would silently substitute the default and put a prompt on every clean build.

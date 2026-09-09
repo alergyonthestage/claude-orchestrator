@@ -131,7 +131,8 @@ migration is lazy via `cco init --migrate`.
 Build or rebuild the Docker image.
 
 ```
-Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"] [--claude-version "x.y.z"]
+Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"]
+                 [--claude-version "x.y.z"] [--yes]
 
 Options:
   --no-cache               Rebuild without Docker cache AND reset the Claude Code
@@ -139,6 +140,9 @@ Options:
   --mcp-packages "pkgs"    Pre-install MCP server npm packages in the image
   --claude-version "x.y.z" One-off override of the Claude Code channel/version for
                            this build (latest|stable|x.y.z)
+  --yes, -y                Answer the overwrite confirmation: show the messages,
+                           don't ask (same as CCO_ASSUME_YES=1). A build with
+                           nothing to report never asks
 
 Examples:
   cco build
@@ -176,10 +180,10 @@ way to build a developer image instead — then stops before Docker starts:
 Bare Enter builds, `a` aborts and nothing is written (exit 0). A separate line fires when you are
 **standing in** a cco clone that is not the tree this `cco` builds from — the image will come from the
 tree the binary resolves, not from the directory you are in. With no controlling terminal (CI, a
-script, `CCO_NONINTERACTIVE=1`) or with `CCO_ASSUME_YES=1`, the messages are printed and the build
-proceeds. A
-build with nothing to report is **not** paused: unlike `cco start`, `cco build` hands the terminal to
-`docker build`, whose output you can scroll back through.
+script, `CCO_NONINTERACTIVE=1`) or with **`--yes` / `-y`** (`CCO_ASSUME_YES=1`), the messages are
+printed and the build proceeds — the same two spellings `cco start` uses, saying the same two
+different things (§3.2). A build with nothing to report is **not** paused: unlike `cco start`,
+`cco build` hands the terminal to `docker build`, whose output you can scroll back through.
 
 **Claude Code is installed by the native installer, not baked into the image.** On the
 first `cco start` the entrypoint installs Claude Code into a persistent cache

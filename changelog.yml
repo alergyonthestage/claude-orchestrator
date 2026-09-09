@@ -1711,9 +1711,11 @@ entries:
       A build with nothing to report is **not** paused — unlike `cco start`,
       `cco build` hands the terminal to `docker build`, whose output you can scroll
       back through — and with no terminal (CI, a script, `CCO_NONINTERACTIVE=1`) or
-      with `CCO_ASSUME_YES=1`, the messages are printed and the build proceeds.
-      (`cco build` takes no `--yes` flag; the environment variable is the spelling
-      it honors.)
+      with `--yes` / `-y` (`CCO_ASSUME_YES=1`), the messages are printed and the
+      build proceeds. `cco build` now accepts `--yes` / `-y`, the same spelling
+      `cco start` and `cco new` carry: the two are not interchangeable —
+      `CCO_NONINTERACTIVE=1` says there is nobody there, `--yes` says somebody is
+      and has already answered.
       The image also gains a second identity label, `cco.version`, alongside
       `cco.build-ref`: the cco release that built it. Read it with
       `docker image inspect <image> --format '{{index .Config.Labels "cco.version"}}'`.
