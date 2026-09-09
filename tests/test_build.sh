@@ -399,3 +399,53 @@ test_build_announces_image_ref_and_repo_root_before_building() {
         && { fail "P0/M0 is level info (ADR-0059) → stderr; stdout must stay clean, got: $(cat "$tmpdir/out")"; return 1; }
     return 0
 }
+
+# ── D23 on the third gated verb: `cco build --yes` ──────────────────
+#
+# Design §PB-5 row 3 lists "`--yes` / `CCO_ASSUME_YES=1`" as the opt-out from the
+# overwrite confirmation, but `cmd_build`'s parser `die`d on any unknown option, so
+# only the env var ever reached the gate. A user who learned the flag on `cco start`
+# and typed it here got `Unknown option: --yes` — on a flag the design says exists.
+#
+# ⚠ DECLARED LIMIT. What this measures is that the flag is ACCEPTED and reaches the
+# gate without changing the build's outcome. It does NOT measure the prompt being
+# skipped: that needs a real terminal, and the suite forces `_cco_have_tty` false
+# (CCO_NONINTERACTIVE) precisely so a prompt whose text a capture swallowed cannot
+# hang it. The suppression itself is `_cco_warn_gate`'s own contract and is measured
+# where it lives — tests/test_warn_capture.sh, `…_honours_assume_yes_without_reading
+# _the_answer`, which queues an `a` and proves the answer is never read.
+test_build_accepts_the_yes_flag_in_both_spellings() {
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    local mock_bin="$tmpdir/mockbin"
+    setup_mocks "$mock_bin"
+    _mock_docker_announcing_build "$mock_bin"
+    export DOCKER_CALL_LOG="$tmpdir/docker.log"
+
+    local spelling rc err
+    for spelling in --yes -y; do
+        : > "$DOCKER_CALL_LOG"
+        rc=0
+        bash "$REPO_ROOT/bin/cco" build "$spelling" >"$tmpdir/out" 2>"$tmpdir/err" || rc=$?
+        err=$(cat "$tmpdir/err")
+        case "$err" in
+            *"Unknown option"*)
+                fail "cco build must accept '$spelling' (§PB-5 row 3 lists it as the opt-out); got:"$'\n'"$err"; return 1 ;;
+        esac
+        [[ "$rc" -eq 0 ]] \
+            || fail "cco build $spelling must not change the build's outcome, got rc=$rc:"$'\n'"$err" || return 1
+        grep -qFe "MOCK_DOCKER_BUILD_INVOKED" "$tmpdir/err" \
+            || fail "cco build $spelling must still build; docker was never asked:"$'\n'"$err" || return 1
+    done
+
+    # Discrimination: the parser must still REFUSE what it does not know. Without
+    # this, a parser mutated to swallow every unrecognised flag passes the loop
+    # above while silently accepting typos as options.
+    rc=0
+    bash "$REPO_ROOT/bin/cco" build --not-a-real-flag >/dev/null 2>"$tmpdir/err" || rc=$?
+    [[ "$rc" -ne 0 ]] \
+        || fail "the parser no longer refuses an unknown option, so 'it accepts --yes' measures nothing" || return 1
+    grep -qFe "Unknown option" "$tmpdir/err" \
+        || fail "an unknown option must still be named as such, got:"$'\n'"$(cat "$tmpdir/err")" || return 1
+    return 0
+}

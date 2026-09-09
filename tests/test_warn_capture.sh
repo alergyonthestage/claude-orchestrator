@@ -1009,10 +1009,16 @@ test_pause_honours_assume_yes_without_reading_the_answer() {
 }
 
 test_start_and_new_both_spell_the_flag() {
-    # D23: `--yes` is reachable on BOTH launch verbs. One of two is the shape this
-    # repo has paid for repeatedly, and it is invisible from either side.
+    # D23: `--yes` is reachable on EVERY gated verb — the two launches, and since
+    # ADR-0059 A3 `cco build`, which the same gate now covers. One of N is the shape
+    # this repo has paid for repeatedly, and it is invisible from either side: a
+    # user who learns the flag on one verb types it on the next, and a parser that
+    # `die`s on it reports "Unknown option" for a flag the design says exists.
+    #
+    # Spelled identically on all three on purpose. A verb that accepted only
+    # `--yes`, or only the env var, would be a second contract to keep in step.
     local f
-    for f in cmd-start cmd-new; do
+    for f in cmd-start cmd-new cmd-build; do
         grep -qE '^\s+--yes\|-y\)' "$REPO_ROOT/lib/$f.sh" \
             || { fail "lib/$f.sh must accept --yes/-y (ADR-0059 A2 D23)"; return 1; }
         grep -q -- '--yes, -y' "$REPO_ROOT/lib/$f.sh" \

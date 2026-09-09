@@ -109,9 +109,17 @@ cmd_build() {
             --no-cache) no_cache="--no-cache"; shift ;;
             --mcp-packages) mcp_packages="$2"; shift 2 ;;
             --claude-version) cc_version="$2"; shift 2 ;;
+            # ADR-0059 A2 D23, extended to this verb by A3 — the same spelling
+            # `cco start` and `cco new` carry, because a user who learned the flag
+            # on one gated verb will type it on the other. It ASSUMES YES: the
+            # message list is still rendered, only the question at the overwrite
+            # gate is skipped. The "nobody is there" spelling stays
+            # CCO_NONINTERACTIVE=1, and the two are not interchangeable.
+            --yes|-y) CCO_ASSUME_YES=1; shift ;;
             --help|-h)
                 cat <<'EOF'
-Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"] [--claude-version "x.y.z"]
+Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"]
+                 [--claude-version "x.y.z"] [--yes]
 
 Options:
   --no-cache               Rebuild without Docker cache AND reset the Claude Code
@@ -123,6 +131,10 @@ Options:
                            preference is the ~/.cco/claude-version config knob
                            (default: latest); Claude Code is installed at first
                            `cco start` and auto-updates in place.
+  --yes, -y                Answer the overwrite confirmation: show the messages,
+                           do not ask (same as CCO_ASSUME_YES=1;
+                           CCO_NONINTERACTIVE=1 instead says there is no terminal
+                           at all). A build with nothing to report never asks.
 EOF
                 return 0
                 ;;
