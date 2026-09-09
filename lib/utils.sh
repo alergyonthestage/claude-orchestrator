@@ -9,6 +9,12 @@
 #           producer of the CLI's own version — §ID-1)
 # Dependencies: colors.sh
 # Globals: IMAGE_NAME
+#
+# ⚠ A `warn` or `note` emitted from THIS file is grouped under the area `session`
+# at the start-time pause. The gate derives the area from BASH_SOURCE, so the label
+# follows the file, not the subject — see the constraint recorded on that row in
+# `_cco_warn_area` (lib/colors.sh) before adding a message here that is about
+# something else.
 
 # Expand ~ in paths
 expand_path() {
