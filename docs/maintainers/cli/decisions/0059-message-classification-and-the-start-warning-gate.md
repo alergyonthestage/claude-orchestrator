@@ -457,7 +457,7 @@ It is removed. Its own comment described it as a *"passive ⚠ badge"* that *"ne
 a pre-gate device for warnings that scrolled past, which is the job D1 took over and, under D20, the
 job the pause now does for everything.
 
-### A3 — the gate reaches the verb that rewrites the tag (2026-09-08)
+### A3 — the gate reaches the verb that rewrites the tag (2026-09-05)
 
 **Status**: Accepted. Ruled by the maintainer at the design gate of
 [`session-execution-identity.md`](../../environment/design/session-execution-identity.md) §PB, on

@@ -369,7 +369,9 @@ Recorded in `CONTRIBUTING.md`, not only in the refusal. The alternative that wou
 the marker into the real STATE as well — was rejected: it would introduce the only dev-mode writer
 that touches real STATE, breaching the sandbox boundary at exactly the point D5 exists to defend.
 
-### A7 — 2026-09-08: D7's launch warning becomes a two-tier outcome, and the production boundary it never covered is added
+### A7 — 2026-09-05: D7's launch warning becomes a two-tier outcome, and the production boundary it never covered is added
+
+> **Dates in this amendment.** The two-tier decision below was ruled at the design gate on **2026-09-05**, which is this amendment's date by the convention A5 and A6 follow (the date is the decision's, not the writing's). Two narrower rulings taken at U2a's **implementation** gate on **2026-09-08** are folded in and carry that date **inline** where they appear: §6.1's open reason set, and `--dry-run`'s exemption from the `die`.
 
 Raised by the two approved analyses that reopened D7's second bullet (FI-86, FI-87, FI-89) and ruled
 at the design gate of
@@ -412,7 +414,7 @@ between commits. ⇒ **two audiences, two oracles, each the one that discriminat
 `packaging-distribution.md` §4 reserves the tag axis for the deferred `:<package.version>`. Putting
 version identity in a tag would collide with both.
 
-**Decision** (maintainer, 2026-09-08, at the design gate). D7's second bullet is replaced by:
+**Decision** (maintainer, 2026-09-05, at the design gate). D7's second bullet is replaced by:
 
 | Tier | Selected by | Oracle | Divergence | Outcome |
 |---|---|---|---|---|
