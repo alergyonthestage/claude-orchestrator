@@ -1284,7 +1284,7 @@ was proven by running its named neutralisation, and three findings came out of t
 - **No `changelog.yml` entry and no migration**: nothing here is a flag or a config field, and U1-D1
   is what keeps it that way.
 
-##### ▶ U2a — the divergence policy — PLANNED 2026-09-07
+##### U2a — the divergence policy — BUILT, TESTED, DOCUMENTED 2026-09-09 · at the merge gate
 
 Design steps **5-8** ([§10](environment/design/session-execution-identity.md)). *Why now*: this is what
 the two analyses were opened for — FI-87, FI-86 p2 and §6.2 — and **it needs no host round-trip**: every
@@ -1322,6 +1322,78 @@ because *"it is the only step whose absence costs nothing today"*.
   covers all 14 `COPY` lines. It is a snapshot, not a guarantee — U2a.3's lint is what keeps it true.
 - The `cco.version` value comes from U1's **single producer** `_cco_version()`, never a second reader of
   `package.json`.
+
+⏹ **DONE 2026-09-09, on `feat/environment/session-execution-identity-u2a`, NOT merged** — 22 commits,
+19 files. ⚠ **No commit count belongs in a merged record** — measure it with
+`git rev-list --count develop..HEAD`; the figure above is this branch's at the moment of writing and
+the commit that states it invalidates it.
+
+**Suite 1892 passed / 7 failed / 1899 total**, measured by the lead on the final tree. The delta closes
+exactly: **+41 total, +41 passed**, failures unchanged at **7** and verified **name for name** as the
+known host-only set (5 `test_as_list_*` · `test_as_llms_show_used_by_hides_out_of_scope_referrers` ·
+`test_paths_symlink_safe_tool_root`). ⭐ The figure holds for HEAD **by construction**: the two commits
+that landed after the run touch only ADR markdown under `decisions/`, and **every** reference to
+`docs/maintainers` in `tests/` is a comment — no test reads those files at runtime.
+
+**36 mutations verified red**, one at a time against sandbox copies, never the working tree. **All 12
+changed shell files parse under real bash 3.2** (`bash:3.2` over the Docker socket), and that check was
+proven to discriminate before it was trusted — see the constraint below.
+
+| id | entry | status |
+|---|---|---|
+| **U2a.1** | ID-4 — `ARG CCO_VERSION` / `LABEL cco.version`, final stage, valued from `_cco_version()` | ✅ `bd22e5c` |
+| **U2a.2** | `_cco_image_identity` — one `docker image inspect`, both labels | ✅ `0e511bb` |
+| **U2a.3** | `_cco_baked_paths()` + `INV-BAKE`, **every** source argument per U2a-D1 | ✅ `0e511bb` |
+| **U2a.4** | `_cco_divergence_class`; `unknown` never equals anything, itself included | ✅ `0e511bb` · `956f0f1` · `31261f0` |
+| **U2a.5** | §LS on the **resolved** image, before the ADR-0059 gate, one helper shared with `cco new` | ✅ `68368e8` |
+| **U2a.6** | §PB — `_cco_build_tag_owned`, tree clause, arm/end pairing, parameterised prompt | ✅ `966094e` |
+| **U2a.7** | **ADR-0060 Amendment A7** | ✅ `18312e6` · dated `7e74705` |
+| **U2a.8** | **ADR-0059 Amendment A3** (D26–D29) | ✅ `fdc77dc` · dated `7e74705` |
+| **U2a.9** | `cli.md`, `custom-environment.md`, `changelog.yml` ids 71 + 72 | ✅ `72ddc2d` · `081f011` |
+| **U2a.10** | 🆕 tests — 41 of them, `tests/test_u2a_divergence.sh` + `test_build` + `test_utils` + `test_invariants` | ✅ `9c10abc` … `2296e52` |
+
+**Decisions ruled during the build** — the plan's one, plus four the build surfaced:
+
+| id | ruling |
+|---|---|
+| **U2a-D1** (at `/plan`) | LS-4c's lint reads **every** `COPY` source argument, not the first |
+| **U2a-D2** 🆕 | **§6.1: M4's `<reason>` is an OPEN set of five routes.** ⭐ One route is not a text gap but an **outcome** gap: `_cco_version` returns empty on three real routes, so without it an end-user session whose CLI cannot state its own version compares `"" != "<label>"` and **dies** — a **false FAILURE**, the mirror of the `unknown == unknown` false SUCCESS |
+| **U2a-D3** 🆕 | **LS-7b: `--dry-run` emits M5 verbatim as a `warn` and exits 0**; the real launch still dies. Settled by two measurements, not by wording: the check sits ~1200 lines before compose generation, and `cmd-start.sh:1547` **already** exempts `--dry-run` from `check_image` — so this extends a precedent rather than opening a softer path |
+| **U2a-D4** 🆕 | **`cco build` gains `--yes` / `-y`.** §PB-5 listed the flag; the parser `die`d on it. Implementation aligned to the design, not the reverse |
+| **U2a-D5** 🆕 | **M3/M4/M6 group under `session`**, not `other`. Safe because every `warn`/`note` in `lib/utils.sh` is one of them; the residual risk (the area derives from `BASH_SOURCE`, and `utils.sh` is the shared-helpers file) is recorded as a constraint **in both** `colors.sh` and `utils.sh`'s header |
+
+**Four defects the design itself carried, found by building it** — all corrected, none a new decision:
+
+- 🔴 **`LS-7` named two different rules** — §5's `--dry-run` rule and §7's `cco new` row. The same
+  collision this design already warns about for `H<n>` across the two analyses, and U2a-D3's `LS-7b`
+  made it worse. The `cco new` row is now **LS-2b**; `LS-7` names what §5 gives it (`942fac4`).
+- **§7's LS-5b** claimed "exit 0 **with a warn**" where §5's table says a clone with an agreeing
+  build-ref is **silence**. The developer tier never reads `cco.version`; the row now says the warn is
+  conditional and that **the load-bearing assertion is the absent `die`**.
+- **LS-4c's reverse half could never pass**: `Dockerfile` bakes but is not a `COPY` source, so it
+  appears zero times. The exemption was in the lint and is now in the design that specifies it.
+- 🔴 **Both ADR amendments were dated to their writing, not their decision** (`7e74705`). A3's header
+  said 2026-09-08 three lines above its own body saying *"ruled at the design gate"* — which was
+  **2026-09-05**. A5/A6 set the convention: the date is the decision's. A date that drifts toward the
+  writing makes a decision look newer than the work built on it.
+
+**Constraints that outlive the unit:**
+
+- ⚠ **The `bash:3.2` check returns docker's rc, not bash's.** An unprefixed container name is refused
+  with **rc 125**, and under load the refusal recurs — read as a verdict it is a **false failure**, and
+  the inverse shape is a false pass. Always run a control first (`a |& b` parses on 5.2 and **not** on
+  3.2), and count a 125 as **NOT MEASURED**, never as either outcome.
+- ⚠ **The hermetic suite sees `lib/` edits; a hand-run `cco start` in-session does not** — store-touching
+  verbs run the image-baked cco.
+- **`--force` is the only escape.** `CCO_ASSUME_YES` answers a prompt and never grants force;
+  `--dry-run` launches nothing, so it is not one either.
+
+📝 **One finding left open, reported and not asserted** — ADR-0059's renderer **hard-wraps a token
+longer than its column**, and M1/M2 are the first messages to feed it a host path, so on a deep
+checkout `REPO_ROOT` splits mid-path and **the user cannot copy the address the message tells them to
+act on**. Blast radius is the production gate only (M3–M6 carry short refs). It is the renderer, not
+§PB. ⭐ It surfaced only because the test's matcher tolerates wrapping — a strict matcher would have
+made the file's verdict depend on **how long the checkout's path happens to be**.
 
 ##### ▶ U2b — the harness consumption — PLANNED 2026-09-07
 
