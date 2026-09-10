@@ -158,8 +158,10 @@ narrative, the lessons, and the per-stage records live in
   `--no-ff` merges in that order: `6208228` (the five A5/A8 units) and `90c1391` (ADR-0038 + design).
   Both feature branches were deleted locally with `-d` — it did not refuse, and `git log develop..<b>`
   was **0 for both** before the deletion.
-  ✅ **The push gate was CLOSED by the host on 2026-09-07**: `develop` measured **LEVEL** with
-  `origin/develop` — `0` in both directions at `172a2a5`, before this session wrote anything.
+  🔴 **The push gate is OPEN again** — reopened by U2a's merge on 2026-09-10 (`0` behind). ⭐ **It has
+  now closed twice without anyone in-session doing it**, the host pushing mid-session both times: on
+  2026-09-07 at `172a2a5`, and again on 2026-09-10 at `bdb092c`. That is the whole argument for the
+  rule beside it — **measure this gate, never inherit it**, in both directions.
   ⚠ **This claim expires on the next commit**: `develop` is ahead again the moment one lands, exactly
   as a written count is invalidated by the commit that states it. ⭐ **A gate on refs has no state —
   re-measure it, never inherit it** (`git rev-list --left-right --count develop...origin/develop`).
@@ -1284,7 +1286,7 @@ was proven by running its named neutralisation, and three findings came out of t
 - **No `changelog.yml` entry and no migration**: nothing here is a flag or a config field, and U1-D1
   is what keeps it that way.
 
-##### U2a — the divergence policy — BUILT, TESTED, DOCUMENTED 2026-09-09 · at the merge gate
+##### U2a — the divergence policy — MERGED 2026-09-10
 
 Design steps **5-8** ([§10](environment/design/session-execution-identity.md)). *Why now*: this is what
 the two analyses were opened for — FI-87, FI-86 p2 and §6.2 — and **it needs no host round-trip**: every
@@ -1323,10 +1325,14 @@ because *"it is the only step whose absence costs nothing today"*.
 - The `cco.version` value comes from U1's **single producer** `_cco_version()`, never a second reader of
   `package.json`.
 
-⏹ **DONE 2026-09-09, on `feat/environment/session-execution-identity-u2a`, NOT merged** — 22 commits,
-19 files. ⚠ **No commit count belongs in a merged record** — measure it with
-`git rev-list --count develop..HEAD`; the figure above is this branch's at the moment of writing and
-the commit that states it invalidates it.
+⏹ **MERGED into `develop` 2026-09-10** as a single `--no-ff` merge (`0241659`). The branch
+`feat/environment/session-execution-identity-u2a` was deleted with **`git branch -d`** and it did
+**not** refuse; `git merge-base --is-ancestor` was true and `git log develop..<branch>` was empty
+first, which is the check that matters (`rules/git-practices.md`). ⭐ **The merged tree is
+byte-identical to the branch tip** (`git diff --stat <branch> develop` → empty), so the figure below
+holds on `develop` **by construction** rather than by a re-run. ⚠ **No commit count is written here on
+purpose** — `git rev-list --count origin/develop..develop`; a stated count is invalidated by the
+commit that states it.
 
 **Suite 1892 passed / 7 failed / 1899 total**, measured by the lead on the final tree. The delta closes
 exactly: **+41 total, +41 passed**, failures unchanged at **7** and verified **name for name** as the
