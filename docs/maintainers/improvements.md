@@ -4301,3 +4301,59 @@ session-context emitter, which is the same surface ADR-0043 and ADR-0057 write t
 
 **Effort**: proposals 1–2 small, and 1 is a prerequisite for the analysis rather than downstream of
 it. **Type**: operator-facing identity / measurability.
+
+---
+
+## FI-90 — the warning renderer hard-wraps a token longer than its column, so a path the message tells you to act on cannot be copied
+
+**Status**: 🔴 **Open — measured, reported and deliberately NOT asserted.** Found by U2a's independent
+tester while writing `tests/test_u2a_divergence.sh`; it is `_cco_warn_render_section`'s behaviour, not
+§PB's, so nothing in U2a was changed for it and no test fails on it.
+
+ADR-0059's renderer wraps a captured message to a fixed column. When a **single token** is longer than
+the column it is **broken mid-token** rather than allowed to overflow. Until U2a every message it
+rendered carried short values — image names, refs, versions — so the case never arose.
+
+### Why U2a is where it surfaced
+
+**M1** and **M2** are the first messages to feed a **host path** into the renderer:
+
+| Message | Carries | Verb |
+|---|---|---|
+| **M1** | `REPO_ROOT` — the tree a `cco build` is building from | `cco build` |
+| **M2** | the cco clone `$PWD` resolves to, *and* `REPO_ROOT` | `cco build` |
+
+⇒ on a deep checkout the path is split across lines — `…/scr` then `atchpad/mutant` — and **the user
+cannot copy the address the message is instructing them to act on**. Both messages exist to send
+someone to a specific tree; a broken path is the one part that must survive rendering intact.
+
+⚠ **Blast radius is the production gate only.** M3–M6 carry image names, refs and versions, all short.
+The launch path is unaffected.
+
+### ⭐ How it was found, which is the part worth keeping
+
+The tester's matcher **tolerates whitespace** when asserting message text. Had it been strict, the
+file's verdict would have depended on **how long the checkout's path happens to be** — green on a
+short path, red on a deep one, with nothing in the failure naming the cause. A test whose result
+tracks an environmental accident is far harder to attribute later than the defect it hides.
+
+⇒ The tolerance is deliberate and documented in that file's header, together with the statement that
+**a green there is not a claim about the rendering**. Do not tighten it without fixing this entry
+first.
+
+### Proposals — NOT decided
+
+1. **Do not wrap a token that exceeds the column** — let it overflow the line. Terminals soft-wrap,
+   and a soft-wrapped path is still one selectable token in every terminal that matters.
+2. **Wrap at the last separator before the column** (`/`), so a break lands between path segments
+   rather than inside one. Preserves the column contract; a path is still not copyable as one token.
+3. **Render paths on their own continuation line**, unwrapped, the way the message table already gives
+   `<…>` runtime values their own slot.
+
+⚠ **The renderer is shared by every message in the system** (ADR-0059 D5/D18/D22, and INV-WG2/WG3
+forbid a second emitter), so any change here is measured against **all** producers, not just M1/M2 —
+which is why this is an entry and not a U2a fix. None of U2a's 36 verified mutations touches this
+surface.
+
+**Effort**: proposal 1 is small; 2 and 3 are small but change every long message's shape.
+**Type**: user-facing legibility / message rendering.

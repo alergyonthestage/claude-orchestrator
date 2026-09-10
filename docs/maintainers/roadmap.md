@@ -1388,11 +1388,13 @@ proven to discriminate before it was trusted — see the constraint below.
 - **`--force` is the only escape.** `CCO_ASSUME_YES` answers a prompt and never grants force;
   `--dry-run` launches nothing, so it is not one either.
 
-📝 **One finding left open, reported and not asserted** — ADR-0059's renderer **hard-wraps a token
-longer than its column**, and M1/M2 are the first messages to feed it a host path, so on a deep
+📝 **One finding left open, reported and not asserted — now [FI-90](improvements.md)** (registered
+2026-09-10 by maintainer ruling, rather than fixed inside U2a). ADR-0059's renderer **hard-wraps a
+token longer than its column**, and M1/M2 are the first messages to feed it a host path, so on a deep
 checkout `REPO_ROOT` splits mid-path and **the user cannot copy the address the message tells them to
-act on**. Blast radius is the production gate only (M3–M6 carry short refs). It is the renderer, not
-§PB. ⭐ It surfaced only because the test's matcher tolerates wrapping — a strict matcher would have
+act on**. Blast radius is the production gate only (M3–M6 carry short refs). It is the renderer — shared
+by every message in the system — not §PB, and **none of U2a's 36 verified mutations touches that
+surface**. ⭐ It surfaced only because the test's matcher tolerates wrapping; a strict matcher would have
 made the file's verdict depend on **how long the checkout's path happens to be**.
 
 ##### ▶ U2b — the harness consumption — PLANNED 2026-09-07
