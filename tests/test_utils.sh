@@ -127,3 +127,118 @@ test_strip_quotes_preserves_inner_characters() {
     # only the OUTER pair is stripped; an inner quote survives.
     [[ "$(_strip_surrounding_quotes '"/a/O'\''Brien"')" == "/a/O'Brien" ]] || fail "inner quote must survive"
 }
+
+# ── _cco_image_identity's record: the same empty-MIDDLE-field hazard ──
+#
+# The identity reader (§ID-4 / §LS-1) emits "<build-ref>\t<version>\t<read-state>",
+# and an image that carries a build ref but NO version label — every image built
+# before `cco.version` landed — produces exactly the shape this file exists for:
+# "develop@abc1234\t\tok", an empty MIDDLE field. Parsed with `IFS=$'\t' read` the
+# third field lands in the second variable and the read-state comes back EMPTY,
+# which the divergence classifier would then read as "the image was readable".
+#
+# The mock is deliberately dumber than real docker: it ignores the `--format`
+# template and prints the record shape under test, so what is measured is the
+# READER's handling of that shape and not the mock's fidelity.
+_utils_mock_docker() {
+    local dir="$1" body="$2"
+    mkdir -p "$dir"
+    printf '#!/usr/bin/env bash\n%s\n' "$body" > "$dir/docker"
+    chmod +x "$dir/docker"
+}
+
+test_image_identity_record_survives_a_missing_version_label() {
+    _utils_test_env
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    _utils_mock_docker "$tmp/bin" "printf '%s\\t\\n' 'develop@abc1234'"
+    local PATH="$tmp/bin:$PATH"
+
+    local rec ref ver state
+    rec=$(_cco_image_identity "probe:latest")
+    _peel_tab "$rec" ref ver state
+    [[ "$ref" == "develop@abc1234" ]] || fail "build ref, got: '$ref'" || return 1
+    [[ -z "$ver" ]]                   || fail "the absent version label must stay EMPTY, got: '$ver'" || return 1
+    [[ "$state" == "ok" ]]            || fail "the read SUCCEEDED, so the state must be 'ok', got: '$state'" || return 1
+
+    # Discrimination: the banned idiom really does get this record wrong, so the
+    # assertions above measure the hazard rather than restating a tautology.
+    local r_ref r_ver r_state
+    IFS=$'\t' read -r r_ref r_ver r_state <<< "$rec"
+    [[ "$r_state" != "ok" ]] \
+        || fail "the empty-middle hazard is not reproducible on this record, so this test measures nothing" || return 1
+    return 0
+}
+
+test_image_identity_reports_an_unreadable_image_as_such() {
+    # An image that is not on this machine — reachable precisely because the launch
+    # check keys on the RESOLVED `docker.image`, which a project may pin to
+    # something never built here. Both labels come back empty, exactly as they do
+    # for an image that simply carries none, so the record must say WHICH: the two
+    # are the same outcome (`unknown`) with different reasons, and a reason that
+    # misdescribes what was observed sends the reader looking in the wrong place.
+    _utils_test_env
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    _utils_mock_docker "$tmp/bin" "exit 1"
+    local PATH="$tmp/bin:$PATH"
+
+    local rec ref ver state
+    rec=$(_cco_image_identity "probe:absent")
+    _peel_tab "$rec" ref ver state
+    [[ -z "$ref" && -z "$ver" ]] \
+        || fail "a failed read must yield no labels, got ref='$ref' ver='$ver'" || return 1
+    [[ "$state" == "unreadable" ]] \
+        || fail "a non-zero 'docker image inspect' must be reported as unreadable, got: '$state'" || return 1
+
+    # …and the reader still returns 0. Every caller reads it through `x=$(…)`,
+    # where under `set -e` a non-zero substitution would abort the whole verb —
+    # turning an image cco merely cannot identify into a launch that fails.
+    local rc=0
+    _cco_image_identity "probe:absent" >/dev/null || rc=$?
+    [[ "$rc" -eq 0 ]] \
+        || fail "_cco_image_identity must always return 0; 'nothing' is an answer, not an error (rc=$rc)" || return 1
+    return 0
+}
+
+# The consequence of getting that record wrong, measured where it BITES.
+#
+# An image with a build ref but no `cco.version` is every image built before that
+# label landed. Parsed with the banned idiom the read-state ("ok") lands in the
+# VERSION variable, so the end-user tier compares the string `ok` against this
+# CLI's version, finds them different, and REFUSES THE LAUNCH — a `die` over a
+# comparison nobody made. That is the mirror of the `unknown == unknown` false
+# success this whole policy is built against, and the more expensive half: a false
+# success costs a stale session, a false failure costs every session.
+#
+# Asserted on the classifier rather than on `cco start` because the outcome is a
+# refusal: this pins the classification itself, so the refusal cannot be reached.
+test_divergence_class_is_unknown_when_the_version_label_is_absent() {
+    _utils_test_env
+    source "$REPO_ROOT/lib/paths.sh"
+    source "$REPO_ROOT/lib/cmd-build.sh"
+
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    _utils_mock_docker "$tmp/bin" "printf '%s\\t\\n' 'develop@abc1234'"
+    local PATH="$tmp/bin:$PATH"
+
+    # An END-USER install: under node_modules/@claude-orchestrator/cco (⇒ npm) with
+    # no `.git`, so the version label is the oracle and the build ref is not.
+    local root="$tmp/node_modules/@claude-orchestrator/cco"
+    mkdir -p "$root"
+    printf '{ "name": "@claude-orchestrator/cco", "version": "0.7.0" }\n' > "$root/package.json"
+    local REPO_ROOT="$root"
+    [[ "$(_cco_install_provenance)" == "npm" ]] \
+        || fail "fixture broken: provenance is '$(_cco_install_provenance)', not npm — the end-user tier is not being exercised" || return 1
+
+    local rec class tier reason
+    rec=$(_cco_divergence_class "probe:latest")
+    _peel_tab "$rec" class tier reason
+    [[ "$tier" == "enduser" ]] \
+        || fail "fixture broken: tier is '$tier', not enduser" || return 1
+    [[ "$class" == "unknown" ]] \
+        || fail "an absent cco.version label is UNKNOWN, never a divergence — got class='$class' reason='$reason' (record: $(printf '%s' "$rec" | cat -v))" || return 1
+    case "$reason" in
+        *"cco.version"*) : ;;
+        *) fail "the reason must name the label that was missing, got: '$reason'"; return 1 ;;
+    esac
+    return 0
+}

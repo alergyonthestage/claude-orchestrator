@@ -131,7 +131,8 @@ migration is lazy via `cco init --migrate`.
 Build or rebuild the Docker image.
 
 ```
-Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"] [--claude-version "x.y.z"]
+Usage: cco build [--no-cache] [--mcp-packages "pkg1 pkg2"]
+                 [--claude-version "x.y.z"] [--yes]
 
 Options:
   --no-cache               Rebuild without Docker cache AND reset the Claude Code
@@ -139,6 +140,9 @@ Options:
   --mcp-packages "pkgs"    Pre-install MCP server npm packages in the image
   --claude-version "x.y.z" One-off override of the Claude Code channel/version for
                            this build (latest|stable|x.y.z)
+  --yes, -y                Answer the overwrite confirmation: show the messages,
+                           don't ask (same as CCO_ASSUME_YES=1). A build with
+                           nothing to report never asks
 
 Examples:
   cco build
@@ -162,6 +166,25 @@ so an npm-installed `cco` run from inside a clone builds **the npm tree**, and u
 nothing to distinguish that from building the clone. Check the path in this line before
 concluding which code your next session will run.
 
+**And it asks before overwriting a tag it does not own.** `claude-orchestrator:latest` is the image
+every real session runs from. When the cco doing the building is a **clone** or a worktree rather than
+an installed release, the build replaces that image with code from your checkout — a supported thing
+to do deliberately (`CONTRIBUTING.md` describes it), and a costly one to do by accident. So cco names
+the tag, the tree it is building from, the ref that tag currently holds, and `cco --dev build` as the
+way to build a developer image instead — then stops before Docker starts:
+
+```
+  Overwrite 'claude-orchestrator:latest' anyway? [S/a]:
+```
+
+Bare Enter builds, `a` aborts and nothing is written (exit 0). A separate line fires when you are
+**standing in** a cco clone that is not the tree this `cco` builds from — the image will come from the
+tree the binary resolves, not from the directory you are in. With no controlling terminal (CI, a
+script, `CCO_NONINTERACTIVE=1`) or with **`--yes` / `-y`** (`CCO_ASSUME_YES=1`), the messages are
+printed and the build proceeds — the same two spellings `cco start` uses, saying the same two
+different things (§3.2). A build with nothing to report is **not** paused: unlike `cco start`,
+`cco build` hands the terminal to `docker build`, whose output you can scroll back through.
+
 **Claude Code is installed by the native installer, not baked into the image.** On the
 first `cco start` the entrypoint installs Claude Code into a persistent cache
 (bind-mounted into `~/.local`), so it **auto-updates in place** — you do not need to
@@ -181,6 +204,17 @@ docker image inspect claude-orchestrator:latest --format '{{index .Config.Labels
 
 Prefer `docker image inspect`: it answers without starting anything, and it is the form
 that works from inside a cco session as well as from the host.
+
+**A second label records the cco release that built the image**, because the ref alone cannot answer
+for an installed cco — an npm or Homebrew install has no git checkout to compare a commit against:
+
+```
+docker image inspect claude-orchestrator:latest --format '{{index .Config.Labels "cco.version"}}'
+```
+
+This is the label `cco start` compares against your CLI's own version (§3.2). It is a **label, not a
+tag** — the image name is unchanged — and it reads `unknown` on an image built by a cco that could not
+state its version.
 
 ---
 
@@ -246,6 +280,9 @@ Options:
                        the agent to edit this repo's committed .cco/ config in this
                        session (see 'cco start config-editor' for the sanctioned
                        config-editing session)
+  --force              Start even when the image was built by a different cco
+                       release (the divergence refusal is the only thing this
+                       overrides; it is announced, not silenced)
   --dry-run            Show the generated docker-compose without running
                        (uses ephemeral staging via mktemp, no persistent files)
   --dump               With --dry-run: write output to .tmp/ for inspection
@@ -340,6 +377,33 @@ prompt, and the launch proceeds unchanged. With **`--yes` / `-y`** (or `CCO_ASSU
 *is* there and has already answered: the list is still printed, only the question is skipped.
 **`--dry-run` does not pause** either — nothing takes the terminal there, so the output stays on
 screen. `cco new` behaves identically, `--yes` included.
+
+**Does this image match this cco?** Before it generates anything, `cco start` compares the image the
+session will run against the cco you invoked — and it compares the **resolved** image, so a project
+that pins `docker.image` is checked on that image and not on the default one. What happens next
+depends on how your cco is installed.
+
+- **Installed from a release** (npm, Homebrew) — the comparison is the cco **version** baked into the
+  image when it was built. If it differs from your CLI's, the start **stops** and names both: a
+  session started on that image would run the older orchestrator *inside* the container, where the
+  cco you just ran cannot reach it. Rebuild with `cco build`, or start anyway with
+  `cco start <project> --force`. ⚠ **`--yes` / `CCO_ASSUME_YES=1` do not override this** — they answer
+  a prompt, and this is not a prompt; `--force` is the only escape, and it announces itself with a
+  `note:` so an overridden start never looks like a clean one.
+- **Running from a clone or a worktree** — the comparison is the **commit** the image was built from,
+  and only changes to paths that actually go into the image count (`bin/`, `lib/`, `config/`,
+  `proxy/`, `templates/`, `defaults/managed/`, `docs/users/`, the `Dockerfile`, …). A tree ten commits
+  ahead in documentation only says **nothing**, because the image is still correct. A change under a
+  baked path is a `⚠` at the pause and a bare Enter still starts — building the real image from a
+  clone and then running it is a supported workflow, not a mistake.
+- **When cco cannot tell** — the image carries no identity label (it predates them), the commit is not
+  in your checkout (rebased, or a shallow clone), the image is not on this machine, or this cco cannot
+  read its own version — you get a `⚠` saying *which* of those it was, never a block. One `cco build`
+  clears it.
+
+**`--dry-run` never blocks**: it runs the same check, prints the same sentence as a warning, and
+finishes the inspection — an inspection that returned only an error would be useless to exactly the
+person who most needs to look. `cco new` makes the same check with the same `--force`.
 
 **Reserved names: `tutorial`, `config-editor`**
 
@@ -623,6 +687,8 @@ Options:
                        /workspace/<basename>)
   --yes, -y            Answer the start-time pause: show the messages, don't ask
                        (same as CCO_ASSUME_YES=1) — see §3.2
+  --force              Start even when the image was built by a different cco
+                       release (see §3.2 — the same check, the same escape)
   --port <p>           Port mapping (repeatable)
 
 Examples:

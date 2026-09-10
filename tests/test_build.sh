@@ -204,6 +204,35 @@ test_build_passes_build_ref_as_build_arg() {
     assert_file_contains "$DOCKER_CALL_LOG" "CCO_BUILD_REF="
 }
 
+# §ID-4's other half: the label can only carry what the build passes in, and the
+# value must come from the SINGLE producer (_cco_version) — never a second reader of
+# package.json, which is how three call sites came to answer one question three ways.
+#
+# ⚠ The assertion is on the VALUE, not on the flag's presence: `CCO_VERSION=` with an
+# empty right-hand side would satisfy a presence check while baking a label that
+# says nothing, and an empty label is exactly what the classifier must read as
+# `unknown` rather than as agreement. `_cco_version` prints nothing when it cannot
+# answer, so the caller renders the fail-safe marker — either way the arg is
+# non-empty, which is what makes the end-user tier reachable at all.
+test_build_passes_cco_version_from_the_single_producer() {
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    local mock_bin="$tmpdir/mockbin"
+    setup_mocks "$mock_bin"
+    _mock_docker_with_containers "$mock_bin"
+    export DOCKER_CALL_LOG="$tmpdir/docker.log"; : > "$DOCKER_CALL_LOG"
+
+    # Asked of the producer itself, so the test cannot drift from package.json.
+    local want
+    want=$( source "$REPO_ROOT/lib/colors.sh"; source "$REPO_ROOT/lib/utils.sh"
+            _cco_version )
+    [[ -n "$want" ]] \
+        || fail "fixture broken: _cco_version() produced nothing to assert on" || return 1
+
+    run_cco build
+    assert_file_contains "$DOCKER_CALL_LOG" "CCO_VERSION=$want"
+}
+
 # The arg is only useful if the Dockerfile actually persists it. Static, because the
 # real build cannot run hermetically — this is the half of V1-F3 that a suite CAN pin;
 # the other half is the §6 gate (a live `cco build`, then read /opt/cco/BUILD).
@@ -212,40 +241,58 @@ test_dockerfile_persists_build_ref() {
     assert_file_contains "$REPO_ROOT/Dockerfile" "/opt/cco/BUILD"
 }
 
-# A11 / FI-80, half 2: the image must ALSO carry the build ref as an OCI label.
+# A11 / FI-80, half 2 + §ID-4: the image must ALSO carry its identity as OCI LABELs.
 # Inside a cco session `docker run` returns rc 0 with EMPTY stdout (only the exit code
-# crosses — FI-82) while `docker image inspect` returns real output, so the label is the
-# only container-free identity channel that answers from BOTH the host and a session:
+# crosses — FI-82) while `docker image inspect` returns real output, so the labels are
+# the only container-free identity channel that answers from BOTH the host and a
+# session:
 #   docker image inspect claude-orchestrator:latest \
 #     --format '{{index .Config.Labels "cco.build-ref"}}'
 # Static, for the same reason as its sibling above: the real build cannot run
 # hermetically. Namespace is `cco.` — the one the container labels already publish
 # (lib/utils.sh) — not a second one.
-test_dockerfile_labels_the_build_ref_after_its_arg() {
+#
+# TWO fields, ONE assertion (design §ID-4: "extend that test, do not write a second
+# one"). `cco.build-ref` discriminates between COMMITS — the developer's oracle, and
+# structurally uncomputable for an end user whose REPO_ROOT has no `.git`.
+# `cco.version` discriminates ACROSS RELEASES — the end user's. Both are baked the
+# same way and both fail the same way, so the body below is a parameter away from
+# being said twice, and a second copy is how the second field would keep a defect the
+# first one had fixed.
+#
+# What it catches, and why a static test is the only instrument that can:
+#   • a LABEL placed BEFORE its ARG — accepted by the builder, bakes EMPTY
+#   • a LABEL in a LATER STAGE than its ARG — an ARG is stage-scoped, same failure
+#   • a LABEL carrying a LITERAL — satisfies presence while freezing one build's
+#     identity into every future image
+# All three produce an image that ANSWERS, wrongly, which is worse than one that
+# cannot answer: the divergence classifier reads a wrong answer as agreement.
+_tb_assert_label_after_arg() {
+    local arg="$1" key="$2"
     local df="$REPO_ROOT/Dockerfile"
     # Line numbers are read WITHOUT a pipeline: the status of `grep | head` is head's,
     # so a grep that matched nothing would report success and leave an empty value.
     local label_hit arg_hit from_hit label_ln arg_ln from_ln
-    label_hit=$(grep -nE '^[[:space:]]*LABEL[[:space:]].*cco\.build-ref' "$df" || true)
+    label_hit=$(grep -nE "^[[:space:]]*LABEL[[:space:]].*${key//./\\.}" "$df" || true)
     [[ -n "$label_hit" ]] \
-        || fail "Dockerfile must declare LABEL cco.build-ref" || return 1
+        || fail "Dockerfile must declare LABEL $key" || return 1
     label_hit=${label_hit%%$'\n'*}
     label_ln=${label_hit%%:*}
 
-    # It must INTERPOLATE the arg. A literal value would bake this build's ref into
-    # every future image.
-    [[ "$label_hit" == *'$CCO_BUILD_REF'* || "$label_hit" == *'${CCO_BUILD_REF}'* ]] \
-        || fail "LABEL cco.build-ref must interpolate \$CCO_BUILD_REF, got: $label_hit" || return 1
+    # It must INTERPOLATE the arg. A literal value would bake this build's identity
+    # into every future image.
+    [[ "$label_hit" == *"\$$arg"* || "$label_hit" == *"\${$arg}"* ]] \
+        || fail "LABEL $key must interpolate \$$arg, got: $label_hit" || return 1
 
-    arg_hit=$(grep -nE '^[[:space:]]*ARG[[:space:]]+CCO_BUILD_REF' "$df" || true)
-    [[ -n "$arg_hit" ]] || fail "Dockerfile must declare ARG CCO_BUILD_REF" || return 1
+    arg_hit=$(grep -nE "^[[:space:]]*ARG[[:space:]]+$arg" "$df" || true)
+    [[ -n "$arg_hit" ]] || fail "Dockerfile must declare ARG $arg" || return 1
     arg_hit=${arg_hit%%$'\n'*}
     arg_ln=${arg_hit%%:*}
 
     # THE failure this static test exists to catch: a LABEL placed before the ARG is
     # accepted by the builder and silently bakes an EMPTY value.
     [[ $arg_ln -lt $label_ln ]] \
-        || fail "LABEL cco.build-ref must come AFTER ARG CCO_BUILD_REF (arg=$arg_ln, label=$label_ln) — before it, the interpolation resolves to empty" || return 1
+        || fail "LABEL $key must come AFTER ARG $arg (arg=$arg_ln, label=$label_ln) — before it, the interpolation resolves to empty" || return 1
 
     # Same reason, same failure: an ARG is stage-scoped, so a LABEL in a later stage
     # than its ARG also interpolates to empty. Both must sit in the final stage.
@@ -254,7 +301,15 @@ test_dockerfile_labels_the_build_ref_after_its_arg() {
     from_ln=$(printf '%s\n' "$from_hit" | tail -1)
     from_ln=${from_ln%%:*}
     [[ $arg_ln -gt $from_ln && $label_ln -gt $from_ln ]] \
-        || fail "ARG ($arg_ln) and LABEL ($label_ln) must both be in the final stage (last FROM at $from_ln) — an ARG does not cross stages" || return 1
+        || fail "ARG $arg ($arg_ln) and LABEL $key ($label_ln) must both be in the final stage (last FROM at $from_ln) — an ARG does not cross stages" || return 1
+    return 0
+}
+
+test_dockerfile_labels_its_identity_fields_after_their_args() {
+    _tb_assert_label_after_arg CCO_BUILD_REF cco.build-ref || return 1
+    # §ID-4. Without this field GC-1(A)'s end-user tier could never fire — an
+    # unreachable guard — because `cco.build-ref` is uncomputable off a checkout.
+    _tb_assert_label_after_arg CCO_VERSION cco.version || return 1
     return 0
 }
 
@@ -342,5 +397,55 @@ test_build_announces_image_ref_and_repo_root_before_building() {
     # Level, not just presence: `info` is stderr, so stdout stays machine-readable.
     grep -qFe "Building " "$tmpdir/out" \
         && { fail "P0/M0 is level info (ADR-0059) → stderr; stdout must stay clean, got: $(cat "$tmpdir/out")"; return 1; }
+    return 0
+}
+
+# ── D23 on the third gated verb: `cco build --yes` ──────────────────
+#
+# Design §PB-5 row 3 lists "`--yes` / `CCO_ASSUME_YES=1`" as the opt-out from the
+# overwrite confirmation, but `cmd_build`'s parser `die`d on any unknown option, so
+# only the env var ever reached the gate. A user who learned the flag on `cco start`
+# and typed it here got `Unknown option: --yes` — on a flag the design says exists.
+#
+# ⚠ DECLARED LIMIT. What this measures is that the flag is ACCEPTED and reaches the
+# gate without changing the build's outcome. It does NOT measure the prompt being
+# skipped: that needs a real terminal, and the suite forces `_cco_have_tty` false
+# (CCO_NONINTERACTIVE) precisely so a prompt whose text a capture swallowed cannot
+# hang it. The suppression itself is `_cco_warn_gate`'s own contract and is measured
+# where it lives — tests/test_warn_capture.sh, `…_honours_assume_yes_without_reading
+# _the_answer`, which queues an `a` and proves the answer is never read.
+test_build_accepts_the_yes_flag_in_both_spellings() {
+    local tmpdir; tmpdir=$(mktemp -d); trap "rm -rf '$tmpdir'" EXIT
+    setup_cco_env "$tmpdir"
+    local mock_bin="$tmpdir/mockbin"
+    setup_mocks "$mock_bin"
+    _mock_docker_announcing_build "$mock_bin"
+    export DOCKER_CALL_LOG="$tmpdir/docker.log"
+
+    local spelling rc err
+    for spelling in --yes -y; do
+        : > "$DOCKER_CALL_LOG"
+        rc=0
+        bash "$REPO_ROOT/bin/cco" build "$spelling" >"$tmpdir/out" 2>"$tmpdir/err" || rc=$?
+        err=$(cat "$tmpdir/err")
+        case "$err" in
+            *"Unknown option"*)
+                fail "cco build must accept '$spelling' (§PB-5 row 3 lists it as the opt-out); got:"$'\n'"$err"; return 1 ;;
+        esac
+        [[ "$rc" -eq 0 ]] \
+            || fail "cco build $spelling must not change the build's outcome, got rc=$rc:"$'\n'"$err" || return 1
+        grep -qFe "MOCK_DOCKER_BUILD_INVOKED" "$tmpdir/err" \
+            || fail "cco build $spelling must still build; docker was never asked:"$'\n'"$err" || return 1
+    done
+
+    # Discrimination: the parser must still REFUSE what it does not know. Without
+    # this, a parser mutated to swallow every unrecognised flag passes the loop
+    # above while silently accepting typos as options.
+    rc=0
+    bash "$REPO_ROOT/bin/cco" build --not-a-real-flag >/dev/null 2>"$tmpdir/err" || rc=$?
+    [[ "$rc" -ne 0 ]] \
+        || fail "the parser no longer refuses an unknown option, so 'it accepts --yes' measures nothing" || return 1
+    grep -qFe "Unknown option" "$tmpdir/err" \
+        || fail "an unknown option must still be named as such, got:"$'\n'"$(cat "$tmpdir/err")" || return 1
     return 0
 }

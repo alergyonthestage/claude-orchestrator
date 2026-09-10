@@ -2,7 +2,8 @@
 # lib/cmd-new.sh — Start temporary session command
 #
 # Provides: cmd_new()
-# Dependencies: colors.sh, utils.sh, auth.sh, secrets.sh
+# Dependencies: colors.sh, utils.sh (_cco_warn_gate,
+#               _cco_check_image_divergence), auth.sh, secrets.sh
 # Globals: IMAGE_NAME
 
 cmd_new() {
@@ -13,6 +14,7 @@ cmd_new() {
     local teammate_mode="tmux"
     local extra_ports=()
     local user_mounts=()        # --mount specs (ADR-0027 D2), :ro by default
+    local opt_force=false       # --force: the ONE escape from the divergence die (LS-6)
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -24,6 +26,11 @@ cmd_new() {
             # ADR-0059 A2 D23 — same spelling as `cco start`: the list is rendered,
             # the question is skipped. See lib/cmd-start.sh for the full rationale.
             --yes|-y) CCO_ASSUME_YES=1; shift ;;
+            # §LS-6 — the same escape `cco start` carries, spelled the same way.
+            # `cco new` reaches the same launch on the same image, so an end user
+            # starting a temporary session on a release-old orchestrator is the
+            # same incident with a different verb.
+            --force) opt_force=true; shift ;;
             --help|-h)
                 cat <<'EOF'
 Usage: cco new [OPTIONS]
@@ -39,6 +46,9 @@ Options:
   --yes, -y            Answer the start-time pause: show the messages, do not ask
                        (same as CCO_ASSUME_YES=1; CCO_NONINTERACTIVE=1 instead says
                        there is no terminal at all)
+  --force              Start even when the image was built by a different cco
+                       release (the divergence refusal is the only thing this
+                       overrides; it is announced, not silenced)
 EOF
                 return 0
                 ;;
@@ -72,6 +82,12 @@ EOF
 
     check_docker
     check_image
+
+    # ── §LS — the SAME check `cco start` makes, through the SAME helper ──
+    # D9's rule, learned by amendment: a helper called only from `cmd_start` leaves
+    # `cco new` silent, and two copies is how the twin verb keeps the defect after
+    # the fix has shipped. `cco new` has no --dry-run, so it always enforces.
+    _cco_check_image_divergence "$IMAGE_NAME" "cco new --force" "$opt_force" "true"
 
     [[ -z "$session_name" ]] && session_name="tmp-$(date +%s)"
 

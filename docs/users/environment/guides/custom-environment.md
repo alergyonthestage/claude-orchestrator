@@ -242,6 +242,30 @@ docker build -t claude-orchestrator-devops:latest \
   -f <repo>/.cco/Dockerfile .
 ```
 
+### What the identity check reports for a derived image
+
+`cco start` checks that the image a session will run was built by the same cco that is launching it
+(`cco docs reference/cli` §3.2). It reads that identity from two labels on the image, and it reads
+them from **the image your project pins** — so on a project with `docker.image`, your derived image is
+the one being asked, not the base.
+
+Docker decides whether a `FROM` inherits the base image's labels, and the two possible answers say
+different things:
+
+- **If the labels are inherited**, your derived image reports the identity of
+  `claude-orchestrator:latest` **as it was when you built the derivation**. That is a correct
+  statement about the cco code inside your image — the base is where all of it comes from — but it is
+  *not* a statement about your own layers, and it does not go stale when you change your own
+  `Dockerfile`. It does go stale when you rebuild the base and do not rebuild the derivation, which is
+  what the note below is about.
+- **If they are not inherited**, your derived image carries no cco identity and the check says it
+  **cannot tell** — a `⚠` at the start-time pause, never a block.
+
+One case does stop a start: an installed (npm/Homebrew) cco whose **inherited** label names a
+different cco release than the CLI. That is the intended behavior — the session would be run by the
+older orchestrator baked into the base — and the fix is the same as the note below: `cco build` the
+base, then rebuild your derived image. `cco start <project> --force` starts anyway.
+
 ### Notes
 
 - Always use `FROM claude-orchestrator:latest` as the base to maintain compatibility

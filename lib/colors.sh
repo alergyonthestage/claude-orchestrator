@@ -131,7 +131,21 @@ _cco_warn_area() {
         index.sh|local-paths.sh|cmd-resolve.sh|paths.sh)   printf 'paths & index' ;;
         secrets.sh|auth.sh)                                printf 'auth & secrets' ;;
         yaml.sh)                                           printf 'project.yml' ;;
-        cmd-start.sh|cmd-new.sh|cmd-chrome.sh)             printf 'session' ;;
+        # ⚠ utils.sh is here for ONE reason and it carries a constraint. Its only
+        # `warn`/`note` call sites are the CLI-vs-image divergence messages M3/M4/
+        # M5/M6 (`_cco_check_image_divergence`), which are squarely about the
+        # session being launched — without this row they fall through to `other`
+        # while `cco build`'s M1/M2 group under `updates`, so one policy renders
+        # under two headings.
+        #
+        # THE CONSTRAINT, for whoever adds the next `warn` to lib/utils.sh: the
+        # area is derived from BASH_SOURCE, so your warning inherits `session`
+        # whether or not it is about a session. That is accepted, not overlooked —
+        # this map's own guarantee is that it "can only ever cost a LABEL", and
+        # that cuts both ways: falling through costs one, being mislabelled costs
+        # one. If the label would actively mislead, emit from the file that owns
+        # the concern rather than adding an exception here.
+        cmd-start.sh|cmd-new.sh|cmd-chrome.sh|utils.sh)    printf 'session' ;;
         update*.sh|migrate.sh|cmd-update.sh|cmd-build.sh)  printf 'updates' ;;
         *)                                                 printf 'other' ;;
     esac

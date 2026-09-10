@@ -231,6 +231,28 @@ RUN printf '%s\n' "$CCO_BUILD_REF" > /opt/cco/BUILD && chmod 644 /opt/cco/BUILD
 # lib/utils.sh). MUST stay after the ARG above, or the value interpolates empty.
 LABEL cco.build-ref="$CCO_BUILD_REF"
 
+# The SECOND identity field (design: environment/design/session-execution-identity.md
+# §ID-4). `cco.build-ref` discriminates between COMMITS, which is the only thing that
+# helps a developer — and it is structurally uncomputable for an end user, whose
+# REPO_ROOT (an npm/brew install) has no `.git`, so `_cco_build_ref` there returns the
+# literal `unknown`. Without a coarser field the end-user half of the divergence policy
+# would be an unreachable guard. `cco.version` is that field: it discriminates ACROSS
+# releases and not within one (npm 0.6.0 and clone 0.6.0 are the same string), which is
+# exactly right for the audience that only ever moves between releases.
+# Two audiences, two oracles, each the one that discriminates for its audience.
+#
+# ⚠ It is a LABEL, never a TAG. Dev mode forks the image on its REPOSITORY part
+# (ADR-0060 D3) and packaging-distribution.md §4 reserves the TAG axis for the
+# deferred `:<package.version>` — putting version identity in a tag would collide
+# with both. Value comes from the single producer `_cco_version` (lib/utils.sh),
+# passed by lib/cmd-build.sh; `unknown` is the same fail-safe marker CCO_BUILD_REF
+# uses, and the classifier reads it as "no answer", never as agreement.
+# MUST stay after its ARG, and in the SAME (final) stage: a LABEL placed before its
+# ARG — or in a later stage than it — is accepted by the builder and silently bakes
+# an EMPTY value. tests/test_build.sh pins both halves for both labels.
+ARG CCO_VERSION=unknown
+LABEL cco.version="$CCO_VERSION"
+
 # ── Managed settings (framework infrastructure — non-overridable) ────
 COPY --chown=root:root defaults/managed/ /etc/claude-code/
 # Directories need 755 (execute bit for traversal); files need 644 (read-only).

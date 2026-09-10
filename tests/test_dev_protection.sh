@@ -14,8 +14,16 @@
 #   - the `<repo>/.cco` restorability guard, and `cco project save`'s
 #     exemption from it                                                  (§5.2, D4.8)
 #   - the migration routing away from the real CONFIG                    (D5)
-# `cco dev seed|list|reset`, the fixtures (§7), `project.dev.yml` (§7.1), the
-# `cco start` build-ref warn (§6.2) and `clean --images` (§8) are NOT asserted here.
+# `cco dev seed|list|reset`, the fixtures (§7), `project.dev.yml` (§7.1) and
+# `clean --images` (§8) are NOT asserted here.
+#
+# ⚠ The `cco start` build-ref warn (§6.2) WAS in that list and no longer belongs
+# there. It is built: unit U2a implemented it as the CLI-vs-image divergence check
+# on `cco start` and `cco new`, and `session-execution-identity.md` §LS REPLACES
+# §6.2 as its specification. It is measured in tests/test_u2a_divergence.sh.
+# Naming where it lives rather than only saying "not here" is the point: a scope
+# note that excludes a shipped behaviour without pointing at its home reads as
+# "nobody asserts this".
 #
 # ── Oracles, and why the obvious ones are refused ────────────────────
 #   * The snapshot is read through PLAIN git against the store's GIT_DIR — never

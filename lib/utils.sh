@@ -9,6 +9,12 @@
 #           producer of the CLI's own version — §ID-1)
 # Dependencies: colors.sh
 # Globals: IMAGE_NAME
+#
+# ⚠ A `warn` or `note` emitted from THIS file is grouped under the area `session`
+# at the start-time pause. The gate derives the area from BASH_SOURCE, so the label
+# follows the file, not the subject — see the constraint recorded on that row in
+# `_cco_warn_area` (lib/colors.sh) before adding a message here that is about
+# something else.
 
 # Expand ~ in paths
 expand_path() {
@@ -129,6 +135,21 @@ _cco_have_tty() {
 # `CCO_ASSUME_YES` says *somebody is there and has already answered*. The second
 # still renders the list — automation driven from a real terminal has a reader.
 #
+# ⚠ THE PROMPT IS PARAMETERISED, THE MECHANISM IS NOT (ADR-0059 A3, from this
+# design's §PB-1). `cco build` reaches this same gate — it is the ONE verb that
+# rewrites the shared tag, and until now it had no pause mechanism at all — but it is
+# not starting a session, so it may not ask "Start the session anyway?". It passes its
+# own two strings; every other property of the gate is shared, because INV-WG2/WG3
+# forbid a second emitter and a second gate would need its own duplicate
+# tty/`CCO_ASSUME_YES` contract to drift from.
+#
+# 🔴 An EMPTY clean prompt means "do not pause a clean run at all", and that is
+# `cco build`'s second difference: D20's always-pause does NOT transfer to it. D20's
+# rationale is the TUI HANDOVER — everything cco printed is gone the moment Claude
+# Code opens. `cco build` hands the terminal to `docker build`, whose output the user
+# can scroll, so the pause is D1's rule (a `warn` gates) and not D20's property of the
+# run. Copying D20 here would put a prompt on every clean build in this repo's own CI.
+#
 # D10: bare Enter STARTS (`[S/a]`); only `a`/`A` aborts, in ALL THREE forms — the
 # affordance is uniform even where the clean form does not advertise it, because a
 # user who picked the wrong project must be able to back out of the one they did
@@ -140,8 +161,17 @@ _cco_have_tty() {
 # here: `die`/`refuse`/`_cco_exit` must flush too, and they are defined there. Only
 # the PROMPT is here, where `_cco_have_tty` is.
 #
+# Usage: _cco_warn_gate [<warn-prompt>] [<clean-prompt>]
+#   both default to `cco start`'s wording; an EMPTY <clean-prompt> (passed
+#   explicitly, not omitted) means a run with no warning is not paused at all.
 # Exit: 0 = proceed with the launch, 1 = the user aborted.
 _cco_warn_gate() {
+    # `${2-…}` and not `${2:-…}`: an explicitly EMPTY second argument is the
+    # "no pause on a clean run" request, and `:-` would silently replace it with
+    # the default — putting a prompt on every clean `cco build`.
+    local warn_prompt="${1:-  Start the session anyway? [S/a]: }"
+    local clean_prompt="${2-  → Press Enter to start the session. }"
+
     # D11 — with no terminal the pause prints NOTHING and returns: the messages are
     # not lost, `_cco_warn_capture_end` flushes them in the same view, without a
     # question nobody could answer.
@@ -153,6 +183,17 @@ _cco_warn_gate() {
     local nwarn nall
     nwarn=$(_cco_warn_capture_count warn)
     nall=$(_cco_warn_capture_count)
+
+    # A caller with no clean-run question has nothing to do on a clean run — and
+    # must not FLUSH either: flushing here would print the caller's notes at a
+    # moment it did not choose, and then a nested caller's buffer would be empty
+    # when its own gate finally rendered.
+    # Spelled as an `if` for the same reason D23's branch below is — see its
+    # comment: in a function whose return value IS the abort decision, a
+    # `[[ … ]] && return` leaves the list non-zero whenever the test is false.
+    if [[ "$nwarn" -eq 0 && -z "$clean_prompt" ]]; then
+        return 0
+    fi
 
     _cco_warn_flush
     # The renderer supplies its own blank line; a run with nothing captured has to
@@ -166,11 +207,13 @@ _cco_warn_gate() {
         return 0
     fi
 
+    # `%s`, never the string as a format: an image name reaching a format string
+    # would be read for `%` escapes.
     local reply
     if [[ "$nwarn" -gt 0 ]]; then
-        printf "  Start the session anyway? [S/a]: " >&2
+        printf '%s' "$warn_prompt" >&2
     else
-        printf "  → Press Enter to start the session. " >&2
+        printf '%s' "$clean_prompt" >&2
     fi
     read -r reply < /dev/tty
     case "$reply" in
@@ -436,6 +479,339 @@ check_image() {
         die "Dev image '$IMAGE_NAME' not found${base:+ (the dev twin of '$base')}. Run 'cco --dev build' to build it. cco will not fall back${base:+ to '$base'} — that would run published code in a dev session."
     fi
     die "Docker image '$IMAGE_NAME' not found. Run 'cco build' first."
+}
+
+# ═══════════════════════════════════════════════════════════════════════
+# Image identity, and the CLI↔image divergence classifier (§LS)
+#
+# Design: docs/maintainers/environment/design/session-execution-identity.md §ID-4,
+# §LS-1..LS-4. Three consumers read this: the launch boundary (`cco start`,
+# `cco new`), the production boundary (`cco build`, for the ref the tag holds NOW),
+# and — through them — nothing else. Building it once is what stops the same rule
+# being specified twice and drifting.
+#
+# 🔴 The one rule the whole section turns on: **`unknown` is never equal to
+# anything, including itself.** `_cco_build_ref` is fail-safe and returns the
+# literal string `unknown` when it cannot answer; a naive string compare would read
+# `unknown == unknown` as AGREEMENT and pass a session that runs a completely
+# foreign image. A policy that reads a missing answer as agreement is a false
+# success, which is the one failure this design is not permitted to have.
+# ═══════════════════════════════════════════════════════════════════════
+
+# Read BOTH identity labels of <image> in ONE `docker image inspect`.
+# Prints a single record: "<cco.build-ref>\t<cco.version>\t<read-state>".
+# Either label field is EMPTY when the image does not carry that label.
+#
+# <read-state> is `ok` or `unreadable`, and it exists because the two shapes are
+# NOT the same fact even though they produce the same empty fields: an image that
+# is not on this machine (reachable exactly because LS-2 keys on the RESOLVED
+# `docker.image`, which a project may pin to something never built here) carries
+# no answer because nothing was read, while an image whose Labels map simply lacks
+# the key carries no answer because nothing was written. Both are `unknown`; only
+# the REASON differs, and a reason that misdescribes what was observed sends the
+# reader looking in the wrong place.
+#
+# 🔴 NEVER `docker run` (LS-1). Inside a cco session `docker run` returns rc 0 with
+# EMPTY stdout — only the exit code crosses the proxy (FI-82) — and without
+# `--entrypoint` it does not replace the ENTRYPOINT either: it launches Claude Code
+# and LOOKS successful. A reader built on it would hand the classifier an empty
+# string with a success status, which is exactly the input that must never be read
+# as agreement. `docker image inspect` returns real output from both the host and a
+# session, which is why the identity lives in a LABEL at all.
+#
+# ALWAYS returns 0, and reports the failure in the RECORD rather than in the exit
+# status: the caller's question is "what does the image say about itself", and
+# "nothing" is an answer the classifier is built to receive. A non-zero here would
+# make an unreadable image an ERROR — and worse, every caller reads this through
+# `x=$(…)`, where under `set -e` a non-zero substitution aborts the verb.
+_cco_image_identity() {
+    local image="${1:-}" out="" ref="" ver="" state="ok"
+    if [[ -z "$image" ]] || ! command -v docker >/dev/null 2>&1; then
+        state="unreadable"
+    else
+        # ONE call, both labels, tab-separated. A missing key on a present Labels
+        # map renders empty; a NIL Labels map (every image built before ID-4
+        # landed) makes Go's `index` fail the template, so docker exits non-zero
+        # with nothing on stdout — both shapes must arrive here as "no answer".
+        out=$(docker image inspect "$image" \
+                  --format '{{index .Config.Labels "cco.build-ref"}}'$'\t''{{index .Config.Labels "cco.version"}}' \
+                  2>/dev/null) || { out=""; state="unreadable"; }
+    fi
+    out=${out%%$'\n'*}
+    ref=${out%%$'\t'*}
+    case "$out" in *$'\t'*) ver=${out#*$'\t'} ;; *) ver="" ;; esac
+    # `<no value>` is what a Go template prints for a lookup it could not resolve.
+    # It is not an identity; normalise it to the same "no answer" the empty string
+    # already carries, so exactly one shape reaches the classifier.
+    [[ "$ref" == "<no value>" ]] && ref=""
+    [[ "$ver" == "<no value>" ]] && ver=""
+    printf '%s\t%s\t%s\n' "$ref" "$ver" "$state"
+}
+
+# The paths whose change makes a rebuild owed: every prefix the `Dockerfile`
+# COPYs into the image, plus the `Dockerfile` itself (a change to the recipe
+# changes the image without any COPYed path moving).
+#
+# Declared ONCE, here, and kept honest by a static lint in tests/test_invariants.sh
+# (LS-4c): every source argument of every `COPY` must be covered by a prefix below,
+# and every prefix below must be used by some `COPY`. Without the lint this list is
+# a hand-kept copy of the Dockerfile that goes stale the first time a COPY is added
+# — and it would go stale SILENTLY, because a narrower list can only suppress a
+# message, never produce a wrong one.
+#
+# ⚠ The classifier is a LOWER BOUND ON SILENCE, never on reporting: a path that
+# matches nothing here is treated as BAKING and therefore reported. Unmatched ⇒
+# bakes ⇒ report. That direction is deliberate — a false alarm costs a keystroke, a
+# missed one runs the wrong orchestrator for a whole session.
+#
+# What it cannot see, and does not pretend to (design Appendix C): uncommitted
+# working-tree changes (docker builds the TREE while the label names a COMMIT, so
+# the label is a lower bound on identity); build-args (CLAUDE_CODE_VERSION,
+# MCP_PACKAGES, SETUP_BUILD_SCRIPT_CONTENT); network content (`npm install -g
+# …@latest`). `.dockerignore` is deliberately NOT the oracle — its `*.md` pattern
+# does not cross `/`, so reading it as a path list is the resolver trap itself.
+_cco_baked_paths() {
+    printf '%s\n' \
+        'proxy/' \
+        'config/' \
+        'bin/' \
+        'lib/' \
+        'templates/' \
+        'docs/users/' \
+        'defaults/managed/' \
+        'changelog.yml' \
+        'package.json' \
+        'Dockerfile'
+}
+
+# True (0) when <path> enters the image. Prefix match on the declared set, with
+# `Dockerfile`-style exact entries covered by the same comparison.
+# Usage: _cco_path_bakes <repo-relative-path>
+_cco_path_bakes() {
+    local p="${1:-}" pre
+    [[ -n "$p" ]] || return 1
+    while IFS= read -r pre; do
+        [[ -n "$pre" ]] || continue
+        pre="${pre%/}"
+        [[ "$p" == "$pre" || "$p" == "$pre"/* ]] && return 0
+    done < <(_cco_baked_paths)
+    return 1
+}
+
+# Classify this CLI against <image>. Prints ONE tab-separated record:
+#
+#   <class>\t<tier>\t<a>\t<b>\t<c>
+#
+#   class ∈ agree | diverge | unknown          tier ∈ developer | enduser
+#   agree             — a,b,c empty
+#   unknown           — a = the reason, in the shape M4 renders after the colon
+#   diverge developer — a = the image's build ref, b = how many baked paths
+#                       changed, c = the first of them
+#   diverge enduser   — a = the image's cco version, b = this CLI's version
+#
+# The class alone is the design's stated return value; the rest of the record is
+# what the MESSAGE needs, carried out of the one place that computed it rather
+# than recomputed by each caller from a second reading of the same facts.
+#
+# Which oracle applies is decided by `_cco_install_provenance`, and `unknown`
+# provenance fails SAFE to the end-user tier: an installation cco cannot classify
+# is not one to hand the developer's silent-on-docs treatment to.
+#   developer (clone, worktree included) → cco.build-ref + a path-class diff.
+#     A ref comparison would be WRONG here and measurably so: on the tree this
+#     design was written on, HEAD was 8 commits past the image's label and every
+#     one of those commits touched documentation only. Nothing was owed and a ref
+#     comparison would have said otherwise — which is how a gate trains the
+#     operator to ignore it.
+#   end user (npm, brew, unknown) → cco.version. `_cco_build_ref` is structurally
+#     uncomputable there: an npm REPO_ROOT has no `.git`.
+#
+# Usage: _cco_divergence_class <image>
+_cco_divergence_class() {
+    local image="${1:-}"
+    local ident ref ver state prov
+    ident=$(_cco_image_identity "$image")
+    # `_peel_tab`, never `IFS=$'\t' read`: tab is WHITESPACE to `read`, which
+    # collapses adjacent delimiters and silently drops empty MIDDLE fields — and an
+    # image with a build ref but no version label emits exactly that record
+    # ("<ref>\t\tok"), so `read` would hand `ok` to $ver and leave $state empty.
+    _peel_tab "$ident" ref ver state
+    prov=$(_cco_install_provenance)
+
+    # Which oracle applies. `unknown` provenance fails SAFE to the end-user tier:
+    # an installation cco cannot classify is not one to hand the developer's
+    # silent-on-docs treatment to.
+    local tier=enduser
+    [[ "$prov" == "clone" ]] && tier=developer
+
+    # The read failed outright, so NEITHER oracle has anything to say and the tier
+    # does not change the answer. Reported before the tiers split, so the two
+    # cannot drift into two spellings of one fact.
+    if [[ "$state" == "unreadable" ]]; then
+        # §6.1 row 3, verbatim. It names the image again even though M4's frame
+        # already did: §6 is the contract, and a reason paraphrased at the call
+        # site is a reason no test can pin.
+        printf 'unknown\t%s\t'"'"'%s'"'"' could not be read (docker image inspect failed)\t\t\n' \
+            "$tier" "$image"
+        return 0
+    fi
+
+    # `unknown` in a LABEL is not an identity — it is this design's own marker for
+    # "the cco that built me could not answer". Collapse it into the same "no
+    # answer" an absent label carries, but remember WHICH it was: the two produce
+    # different M4 reasons, and a reason that misdescribes what was observed is
+    # worse than none.
+    local ref_state="ok" ver_state="ok"
+    [[ -z "$ref" ]] && ref_state="absent"
+    [[ "$ref" == "unknown" ]] && ref_state="unknown"
+    [[ -z "$ver" ]] && ver_state="absent"
+    [[ "$ver" == "unknown" ]] && ver_state="unknown"
+
+    if [[ "$tier" == "developer" ]]; then
+        # ── Developer tier ───────────────────────────────────────────
+        case "$ref_state" in
+            absent)  printf 'unknown\tdeveloper\tthe image carries no cco.build-ref label\t\t\n'; return 0 ;;
+            unknown) printf 'unknown\tdeveloper\tthe image'"'"'s cco.build-ref label is '"'"'unknown'"'"'\t\t\n'; return 0 ;;
+        esac
+        # THE equality this rule exists to forbid: our own ref may also be the
+        # literal `unknown` (a worktree whose gitdir has gone, git absent from
+        # PATH). Comparing the two would call a foreign image a match.
+        local mine; mine=$(_cco_build_ref)
+        if [[ -z "$mine" || "$mine" == "unknown" ]]; then
+            printf 'unknown\tdeveloper\tthis cco cannot resolve its own build ref\t\t\n'; return 0
+        fi
+        local sha="$ref"
+        case "$ref" in *@*) sha=${ref##*@} ;; esac
+        if ! git -C "$REPO_ROOT" cat-file -e "${sha}^{commit}" >/dev/null 2>&1; then
+            printf 'unknown\tdeveloper\tcommit %s is not in this repository (rebased, or a shallow clone)\t\t\n' "$sha"
+            return 0
+        fi
+        # The staleness predicate: a PATH-CLASS diff, not a ref comparison.
+        local n=0 first="" path
+        while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            _cco_path_bakes "$path" || continue
+            n=$((n + 1))
+            [[ -n "$first" ]] || first="$path"
+        done < <(git -C "$REPO_ROOT" diff --name-only "${sha}..HEAD" 2>/dev/null)
+        if [[ "$n" -eq 0 ]]; then
+            printf 'agree\tdeveloper\t\t\t\n'
+        else
+            printf 'diverge\tdeveloper\t%s\t%s\t%s\n' "$ref" "$n" "$first"
+        fi
+        return 0
+    fi
+
+    # ── End-user tier (npm, brew, and `unknown` provenance, fail-safe) ──
+    case "$ver_state" in
+        absent)  printf 'unknown\tenduser\tthe image carries no cco.version label\t\t\n'; return 0 ;;
+        unknown) printf 'unknown\tenduser\tthe image'"'"'s cco.version label is '"'"'unknown'"'"'\t\t\n'; return 0 ;;
+    esac
+    local cli; cli=$(_cco_version)
+    # Symmetric with the developer tier's own-ref check, and load-bearing for the
+    # opposite reason: here an unresolvable own-version would make `"" != "0.7.0"`
+    # true and produce a `die` — a false FAILURE, where the label case produces a
+    # false success. LS-5's last row rules both: unresolvable ⇒ warn, never a die
+    # and never silence.
+    if [[ -z "$cli" || "$cli" == "unknown" ]]; then
+        printf 'unknown\tenduser\tthis cco cannot resolve its own version\t\t\n'; return 0
+    fi
+    if [[ "$ver" == "$cli" ]]; then
+        printf 'agree\tenduser\t\t\t\n'
+    else
+        printf 'diverge\tenduser\t%s\t%s\t\n' "$ver" "$cli"
+    fi
+    return 0
+}
+
+# The LAUNCH boundary's single decision (§LS-5, §LS-6, §LS-7), called from BOTH
+# `cco start` and `cco new`. One helper, per D9's rule learned by amendment: two
+# copies is how the twin verb keeps the defect after the fix ships.
+#
+# The two-tier remedy is not a preference, it is what the two oracles can support:
+#   developer (clone)  → M3, a `warn`. It renders at the ADR-0059 pause and
+#                        escalates it, so every named mixed workflow (CT1-CT4) stays
+#                        one keystroke away. FI-85's own closure REQUIRED a mixed
+#                        CLI × image combination to be runnable, and that
+#                        investigation's closure is this design's precondition.
+#   end user           → M5, a `die`. Their sessions would otherwise silently run an
+#                        orchestrator a release behind, on a machine with no
+#                        checkout to inspect. One warn for everyone was rejected
+#                        precisely because a NON-INTERACTIVE end-user start would
+#                        pass silently — the case that must be blocked.
+#   unresolvable       → M4, a `warn`, in BOTH tiers. Never a `die`: blocking every
+#                        image built before this landed would be "a system that
+#                        stops working". It decays — the first rebuild stamps the
+#                        labels — and it names that rebuild as the remedy.
+#
+# `die` is exit 1, never `refuse`'s exit 2: exit 2 is reserved for the
+# access-boundary class (ADR-0043's convention — retry with wider access, or on the
+# host), and a divergence refusal is not an access decision.
+#
+# ⚠ `CCO_ASSUME_YES` is NOT an escape here (LS-6). It ANSWERS A PROMPT; the `die` is
+# not a prompt. `--force` is the only escape, and it announces itself as M6 — a
+# `note`, so the override is visible in the pause list. A `--force` that said
+# nothing would be indistinguishable from a guard that never fired.
+#
+# Usage: _cco_check_image_divergence <image> <force-remedy> <force> <enforce>
+#   <force-remedy>  the command the message names as the way through, spelled as the
+#                   CALLER would be re-run (`cco start <project> --force`,
+#                   `cco new --force`) — a remedy that is not executable as printed
+#                   is not a remedy
+#   <force>         true when --force was passed
+#   <enforce>       false on the inspection path (`--dry-run`, LS-7): it EVALUATES
+#                   and PRINTS, and does not gate. The divergence is precisely what
+#                   an inspection is for, so hiding it would be the worse of the two
+#                   ways to get D8 wrong — and blocking it would make the inspection
+#                   path stricter than the real one.
+# Exit: 0, or `die`s (exit 1) on an enforced end-user divergence.
+_cco_check_image_divergence() {
+    local image="${1:-}" remedy="${2:-}" force="${3:-false}" enforce="${4:-true}"
+    [[ -n "$image" ]] || return 0
+
+    local rec class tier a b c
+    rec=$(_cco_divergence_class "$image")
+    # Same rule as above, for the same reason — and here it is prophylactic rather
+    # than corrective: the classifier's empty fields are all TRAILING today, which
+    # `read` survives, so a future record with an empty middle field would break
+    # this parse silently rather than loudly.
+    _peel_tab "$rec" class tier a b c
+
+    case "$class" in
+        agree)
+            # ⭐ The docs-only case lands here, and the SILENCE is the rule (LS-4a),
+            # not an omission: a delta that changes no byte of the image owes no
+            # rebuild, and a gate that fires after every commit is one the operator
+            # learns to answer without reading.
+            return 0
+            ;;
+        diverge) : ;;   # the two tiers below
+        *)
+            # `unknown`, and ANYTHING ELSE. Spelled as the default arm deliberately:
+            # the one outcome that must never be reached by accident is the `die`,
+            # so nothing is permitted to fall INTO it. A classifier that somehow
+            # answered nothing at all would otherwise arrive at the end-user branch
+            # with two empty versions and refuse a launch over a comparison nobody
+            # made — the mirror of the `unknown == unknown` false success, and the
+            # more expensive one.
+            warn "cannot verify that '$image' matches this cco: ${a:-the image identity could not be read}. Run 'cco build' to re-establish the image's identity."
+            return 0
+            ;;
+    esac
+
+    if [[ "$tier" == "developer" ]]; then
+        warn "the image '$image' was built from ${a}, and this cco tree has changed ${b} baked path(s) since then (e.g. ${c}). This session runs the image's cco, not your checkout. Run 'cco build' to rebuild it."
+        return 0
+    fi
+
+    if [[ "$force" == "true" ]]; then
+        note "--force: starting on an image built by cco ${a} while this cco is ${b}."
+        return 0
+    fi
+
+    local msg="the image '$image' was built by cco ${a}, but this cco is ${b}. A session started now would run the older orchestrator inside the container. Run 'cco build' to rebuild the image, or '${remedy}' to start anyway."
+    # LS-7: the inspection path reports the same fact and lets the run finish.
+    [[ "$enforce" == "true" ]] || { warn "$msg"; return 0; }
+    die "$msg"
 }
 
 # Check global config exists (created by cco init, or migrated by cco update).

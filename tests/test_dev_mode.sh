@@ -15,8 +15,16 @@
 #   - `_cco_dev_image` and its TWO application points, plus `check_image`  (§4)
 #   - the in-container refusal                                          (§6.1)
 #   - the clone-provenance note when dev mode was NOT requested          (§6.3)
-# The snapshot store, `cco dev <sub>`, `project.dev.yml` and the `cco start`
-# build-ref warn are A10.2 and are deliberately NOT asserted here.
+# The snapshot store, `cco dev <sub>` and `project.dev.yml` are A10.2 and are
+# deliberately NOT asserted here.
+#
+# ⚠ The `cco start` build-ref warn WAS in that list and no longer belongs there.
+# It is built: unit U2a implemented it as the CLI-vs-image divergence check on
+# `cco start` and `cco new` (`session-execution-identity.md` §LS, which REPLACES
+# dev-execution-mode.md §6.2), and it is measured in
+# tests/test_u2a_divergence.sh. Naming where it lives rather than only saying
+# "not here" is the point: a scope note that excludes a shipped behaviour without
+# pointing at its home reads as "nobody asserts this".
 #
 # ── Oracles, and why the obvious ones are refused ────────────────────
 #   * `cco --version` is NON-DISCRIMINATING (ADR-0060 M3: npm and the clone are

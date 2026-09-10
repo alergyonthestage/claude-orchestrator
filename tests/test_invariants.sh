@@ -2793,3 +2793,202 @@ test_invariant_launcher_env_emitted_by_every_emitter() {
         || { fail "INV-LI/LI3 over-reaches: a comment naming the channel, or a READ of it, was counted as an emission (got '$counts')"; return 1; }
     return 0
 }
+
+# ── INV-BAKE (LS-4c): the bake classifier cannot silently narrow ──────
+#
+# Design: environment/design/session-execution-identity.md §LS-4 + §7 row LS-4c.
+#
+# `_cco_baked_paths()` (lib/utils.sh) declares which repo paths enter the image.
+# The launch classifier reports a divergence only when a CHANGED path is in that
+# set, so the set is the difference between "cco tells you your checkout has moved
+# past the image" and silence. It is a hand-kept list of what the `Dockerfile`
+# COPYs, and a hand-kept copy of a machine-readable fact goes stale — silently,
+# and in the direction that costs the most: a COPY added without a matching prefix
+# makes the classifier MISS its case, and a miss produces no output to notice.
+#
+# 🔴 THE RULE IS EVERY SOURCE ARGUMENT, NOT THE FIRST (U2a-D1, ruled 2026-09-07).
+# The design's first form read "every `COPY <src>` FIRST argument". Measured
+# against the real file, two lines carry a SECOND source that such a reader never
+# sees:
+#     COPY proxy/go.mod proxy/go.sum* ./
+#     COPY changelog.yml package.json /opt/cco/
+# Both happen to be covered today, so a first-argument lint PASSES — a guard
+# narrower than what it declares, which is precisely the class this row exists to
+# forbid. A `COPY` is `COPY [flags] <src>… <dest>`: every argument but the last is
+# a source.
+#
+# TWO DIRECTIONS, because each catches a different drift:
+#   forward  — every COPY source is covered by a declared prefix. Catches a COPY
+#              added without the classifier being told, i.e. a guard that has
+#              silently narrowed.
+#   backward — every declared prefix is exercised by some COPY source. Catches a
+#              prefix left behind after its COPY was removed, i.e. a classifier
+#              reporting on paths that no longer enter the image at all.
+#
+# EXEMPT from the backward direction, and only from it: `Dockerfile` itself. It is
+# the recipe, never one of its own COPY sources, and a change to it changes the
+# image without any COPYed path moving — so it belongs in the bake set and can
+# never appear on the other side of the comparison.
+_INV_BAKE_SELF_EXEMPT="Dockerfile"
+
+# Echo every SOURCE argument of every `COPY` in <dockerfile>, one per line.
+#
+# What it skips, and why each is not a repo path:
+#   --from=<stage>  the source is a path inside a BUILD STAGE, not in the repo;
+#                   nothing about the working tree can make it stale
+#   --chown=…, and any other `--flag`  not an argument at all
+# Line continuations are joined first: a `COPY` split across lines with `\` is
+# legal, and a reader that saw only the first physical line would miss every
+# source after it — the same silent narrowing, one syntax down.
+_invbake_copy_sources() {
+    awk '
+      { line = $0 }
+      # Join continuations before deciding anything about the logical line.
+      { sub(/[ \t]*\\[ \t]*$/, " ", line)
+        if ($0 ~ /\\[ \t]*$/) { acc = acc line; next }
+        acc = acc line; line = acc; acc = "" }
+      line !~ /^[ \t]*COPY[ \t]/ { next }
+      {
+        n = split(line, tok, /[ \t]+/)
+        # Collect the non-flag tokens after the COPY keyword.
+        argc = 0; stage = 0
+        for (i = 1; i <= n; i++) {
+          t = tok[i]
+          if (t == "" || t == "COPY") continue
+          if (t ~ /^--/) { if (t ~ /^--from=/) stage = 1; continue }
+          args[++argc] = t
+        }
+        if (stage) next               # a stage copy carries no repo path
+        # `COPY <src>… <dest>`: every argument but the last is a source.
+        for (i = 1; i < argc; i++) print args[i]
+        argc = 0
+      }
+    ' "$1"
+}
+
+# True (0) when <path> is covered by one of <prefix…>. The same comparison
+# _cco_path_bakes makes, restated here rather than imported: this lint must be
+# able to fail when the shipped predicate is wrong, and a lint that asks the code
+# under test whether it is correct measures nothing.
+_invbake_covered() {
+    local p="$1"; shift
+    local pre
+    for pre in "$@"; do
+        pre="${pre%/}"
+        [[ "$p" == "$pre" || "$p" == "$pre"/* ]] && return 0
+    done
+    return 1
+}
+
+# Echo the violations of both directions for <dockerfile> against <prefix…>,
+# one "<direction>|<subject>" per line. Empty output = clean.
+_invbake_violations() {
+    local df="$1"; shift
+    local prefixes=("$@")
+    local src pre used
+    while IFS= read -r src; do
+        [[ -n "$src" ]] || continue
+        _invbake_covered "$src" ${prefixes[@]+"${prefixes[@]}"} \
+            || printf 'uncovered-copy|%s\n' "$src"
+    done < <(_invbake_copy_sources "$df")
+
+    for pre in ${prefixes[@]+"${prefixes[@]}"}; do
+        [[ "$pre" == "$_INV_BAKE_SELF_EXEMPT" ]] && continue
+        used=0
+        while IFS= read -r src; do
+            [[ -n "$src" ]] || continue
+            if _invbake_covered "$src" "$pre"; then used=1; break; fi
+        done < <(_invbake_copy_sources "$df")
+        [[ "$used" -eq 1 ]] || printf 'unused-prefix|%s\n' "$pre"
+    done
+}
+
+test_invariant_bake_classifier_covers_every_copy_source() {
+    local prefixes=()
+    while IFS= read -r _p; do [[ -n "$_p" ]] && prefixes+=("$_p"); done < <(
+        source "$REPO_ROOT/lib/colors.sh"; source "$REPO_ROOT/lib/utils.sh"
+        _cco_baked_paths )
+
+    # 0. Vacuity, both sides. An empty prefix list, or a Dockerfile the reader
+    #    cannot parse, makes one direction silent in exactly the way a clean tree
+    #    is — and silence would read as compliance.
+    [[ ${#prefixes[@]} -gt 0 ]] \
+        || { fail "INV-BAKE has lost its subject: _cco_baked_paths() declared nothing, so the forward direction would pass vacuously"; return 1; }
+    local n_src; n_src=$(_invbake_copy_sources "$REPO_ROOT/Dockerfile" | grep -c . | tr -d ' ')
+    [[ "${n_src:-0}" -gt 0 ]] \
+        || { fail "INV-BAKE would pass VACUOUSLY: no COPY source was read out of the Dockerfile at all — the reader has lost its subject, not found it clean"; return 1; }
+
+    # 0b. And the reader must see the MULTI-SOURCE lines specifically (U2a-D1).
+    #     A first-argument-only reader passes every other assertion in this test,
+    #     which is exactly how the design's first form of this rule survived
+    #     review. Assert a second source is reached by name.
+    local srcs; srcs=$(_invbake_copy_sources "$REPO_ROOT/Dockerfile")
+    printf '%s\n' "$srcs" | grep -qx 'package.json' \
+        || { fail "INV-BAKE reads only the FIRST source of a COPY (U2a-D1): 'COPY changelog.yml package.json /opt/cco/' carries package.json as its SECOND source and the reader never saw it. Sources read:"$'\n'"$srcs"; return 1; }
+
+    # 1. The live tree must be clean, in both directions.
+    local v; v=$(_invbake_violations "$REPO_ROOT/Dockerfile" ${prefixes[@]+"${prefixes[@]}"})
+    [[ -z "$v" ]] || { fail "INV-BAKE: _cco_baked_paths() and the Dockerfile disagree. 'uncovered-copy' = a path enters the image that the launch classifier does not know about, so a change to it is reported as SILENCE (a guard that has silently narrowed); 'unused-prefix' = a declared prefix no COPY exercises any more:"$'\n'"$v"; return 1; }
+
+    # 2. Discrimination — a static invariant cannot "fail on a reverted tree", so
+    #    it must prove it catches the real shapes. Both are the design's own named
+    #    mutations.
+    local tmp; tmp=$(mktemp -d); trap "rm -rf '$tmp'" EXIT
+    {
+        printf 'FROM node:22-bookworm\n'
+        printf 'COPY lib/ /opt/cco/lib/\n'
+        printf 'COPY scripts/ /opt/cco/scripts/\n'
+    } > "$tmp/Dockerfile"
+    local planted; planted=$(_invbake_violations "$tmp/Dockerfile" "lib/")
+    [[ "$planted" == *"uncovered-copy|scripts/"* ]] \
+        || { fail "INV-BAKE does NOT discriminate: a planted 'COPY scripts/ …' with no matching prefix went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+
+    # The SECOND-source shape, planted on its own: this is U2a-D1's whole subject,
+    # and a reader that stops at the first argument passes everything above.
+    {
+        printf 'FROM node:22-bookworm\n'
+        printf 'COPY changelog.yml secrets/tokens.yml /opt/cco/\n'
+    } > "$tmp/Dockerfile"
+    planted=$(_invbake_violations "$tmp/Dockerfile" "changelog.yml")
+    [[ "$planted" == *"uncovered-copy|secrets/tokens.yml"* ]] \
+        || { fail "INV-BAKE does NOT discriminate on a SECOND source (U2a-D1): a planted 'COPY changelog.yml secrets/tokens.yml …' went uncaught — the reader is first-argument-only:"$'\n'"${planted:-<no hits>}"; return 1; }
+
+    # A continuation, one syntax down: legal Dockerfile, invisible to a reader
+    # that stops at the physical line.
+    {
+        printf 'FROM node:22-bookworm\n'
+        printf 'COPY lib/ \\\n'
+        printf '     scripts/ /opt/cco/\n'
+    } > "$tmp/Dockerfile"
+    planted=$(_invbake_violations "$tmp/Dockerfile" "lib/")
+    [[ "$planted" == *"uncovered-copy|scripts/"* ]] \
+        || { fail "INV-BAKE does NOT discriminate across a line continuation: a source on the second physical line of a COPY went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+
+    # The backward direction: a prefix nothing COPYs any more.
+    {
+        printf 'FROM node:22-bookworm\n'
+        printf 'COPY lib/ /opt/cco/lib/\n'
+    } > "$tmp/Dockerfile"
+    planted=$(_invbake_violations "$tmp/Dockerfile" "lib/" "removed-tree/")
+    [[ "$planted" == *"unused-prefix|removed-tree/"* ]] \
+        || { fail "INV-BAKE does NOT discriminate in the backward direction: a declared prefix no COPY exercises went uncaught:"$'\n'"${planted:-<no hits>}"; return 1; }
+
+    # 3. Over-reach: the declared-legitimate shapes must stay silent, or the lint
+    #    pushes its own exceptions into the file it protects.
+    {
+        printf 'FROM golang:1.22-bookworm AS proxy-builder\n'
+        printf 'COPY proxy/go.mod proxy/go.sum* ./\n'
+        printf 'FROM node:22-bookworm\n'
+        # A stage copy: its source is a path inside proxy-builder, not in the repo.
+        printf 'COPY --from=proxy-builder /build/cco-docker-proxy /usr/local/bin/cco-docker-proxy\n'
+        # A flag that is not --from: the flag is skipped, the source still read.
+        printf 'COPY --chown=root:root defaults/managed/ /etc/claude-code/\n'
+        # Prose naming a path — a comment is not a COPY.
+        printf '# COPY secrets/ /opt/cco/secrets/ would be a defect, not a rule\n'
+    } > "$tmp/Dockerfile"
+    local overreach
+    overreach=$(_invbake_violations "$tmp/Dockerfile" "proxy/" "defaults/managed/" "$_INV_BAKE_SELF_EXEMPT")
+    [[ -z "$overreach" ]] \
+        || { fail "INV-BAKE over-reaches: a declared-legitimate shape (a --from= stage copy, a --chown= flag, a commented-out COPY, or the Dockerfile's own self-exemption from the backward direction) was flagged:"$'\n'"$overreach"; return 1; }
+    return 0
+}

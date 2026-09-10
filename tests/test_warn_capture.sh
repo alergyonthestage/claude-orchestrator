@@ -617,11 +617,20 @@ test_warn_gate_sits_after_secrets_and_before_the_marker() {
 # actually lives — the call sites.
 
 test_warn_gate_is_reached_only_through_the_two_launch_paths() {
-    # Exactly two call sites in the whole library, and both are launches.
+    # Exactly three call sites in the whole library: the two launches, and — since
+    # ADR-0059 A3 (session-execution-identity.md §PB-1) — `cco build`, the one verb
+    # that rewrites the shared tag every session runs from. The gate travelled there
+    # by AMENDMENT, scoped by the tag-ownership PROPERTY and not by a verb list, on
+    # the same precedent that carried it to `cco new` (D9).
+    #
+    # The set is still closed, and that is what this assertion is for: a fourth call
+    # site has to be argued for. In particular a call in `cmd_start`'s own body
+    # (rather than in `_start_launch`) would gate `--dry-run` too — D8.
     local sites; sites=$(grep -rn '^[^#]*_cco_warn_gate\b' "$REPO_ROOT"/lib/*.sh \
         | grep -v 'lib/utils.sh' | sed "s|.*/lib/|lib/|" | cut -d: -f1 | sort -u)
-    assert_equals "lib/cmd-new.sh
-lib/cmd-start.sh" "$sites" "the gate must be called from the two launch paths and nowhere else (a call in cmd_start itself would gate --dry-run too — D8)"
+    assert_equals "lib/cmd-build.sh
+lib/cmd-new.sh
+lib/cmd-start.sh" "$sites" "the gate must be called from the two launch paths and the tag writer, and nowhere else (a call in cmd_start itself would gate --dry-run too — D8)"
 
     # And in cmd-start.sh it is inside _start_launch, not in cmd_start's own body.
     local cs; cs=$(_wg_fn_body "$REPO_ROOT/lib/cmd-start.sh" "cmd_start")
@@ -1000,10 +1009,16 @@ test_pause_honours_assume_yes_without_reading_the_answer() {
 }
 
 test_start_and_new_both_spell_the_flag() {
-    # D23: `--yes` is reachable on BOTH launch verbs. One of two is the shape this
-    # repo has paid for repeatedly, and it is invisible from either side.
+    # D23: `--yes` is reachable on EVERY gated verb — the two launches, and since
+    # ADR-0059 A3 `cco build`, which the same gate now covers. One of N is the shape
+    # this repo has paid for repeatedly, and it is invisible from either side: a
+    # user who learns the flag on one verb types it on the next, and a parser that
+    # `die`s on it reports "Unknown option" for a flag the design says exists.
+    #
+    # Spelled identically on all three on purpose. A verb that accepted only
+    # `--yes`, or only the env var, would be a second contract to keep in step.
     local f
-    for f in cmd-start cmd-new; do
+    for f in cmd-start cmd-new cmd-build; do
         grep -qE '^\s+--yes\|-y\)' "$REPO_ROOT/lib/$f.sh" \
             || { fail "lib/$f.sh must accept --yes/-y (ADR-0059 A2 D23)"; return 1; }
         grep -q -- '--yes, -y' "$REPO_ROOT/lib/$f.sh" \

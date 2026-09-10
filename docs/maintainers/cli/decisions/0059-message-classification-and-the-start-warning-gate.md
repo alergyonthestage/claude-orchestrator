@@ -456,3 +456,103 @@ showed two contradictory counts of one condition (measured: *"3 reference(s) sti
 It is removed. Its own comment described it as a *"passive ⚠ badge"* that *"never blocks the launch"* —
 a pre-gate device for warnings that scrolled past, which is the job D1 took over and, under D20, the
 job the pause now does for everything.
+
+### A3 — the gate reaches the verb that rewrites the tag (2026-09-05)
+
+**Status**: Accepted. Ruled by the maintainer at the design gate of
+[`session-execution-identity.md`](../../environment/design/session-execution-identity.md) §PB, on
+FI-87's evidence. D1…D25 stand; A3 amends **which runs the gate covers** and **what its prompt may
+say**.
+
+The gate was built for the two verbs that hand the terminal to Claude Code. FI-87 showed the verb it
+should have covered first: `cco build` is the one command that **overwrites the tag every real
+session runs from**, and `cmd_build` armed no capture and called `_cco_warn_gate` never — on that
+verb there was no pause mechanism at all. In the observed run a prompt did appear, but only because
+two unrelated config-hygiene warnings were present. **A gate that fires only when something else is
+wrong is not a gate**, and the message that should have stopped that build — *this build overwrites
+the tag your real sessions use, with code from a different tree* — could not have been written as a
+`warn`, because a `warn` on a verb with no gate is D2's corollary in reverse: a level that promises a
+stop nothing delivers.
+
+#### D26 — the gate covers `cco build`, scoped by a PROPERTY and never by a verb list
+
+`cmd_build` arms the capture after argument parsing and calls the **same** `_cco_warn_gate`
+immediately before `docker build`. This is D9's precedent applied a second time: one implementation,
+extended by amendment, never a second mechanism — INV-WG2/WG3 already forbid a second emitter, and a
+second gate would need its own duplicate tty / `CCO_ASSUME_YES` contract to drift from.
+
+What earns `cco build` the gate is stated as a **property**, not as its name: *this invocation writes
+tag T, and T is not the tag this CLI's environment owns*. Only an invocation that **writes a tag** can
+have it, so no verb list is needed and none is written — a list is a lower bound, and when
+`cco update` grows a call to `cco build` the gate must travel with the **act**. The ownership
+predicate and the two conditions it gates are the divergence policy's, not this ADR's:
+[ADR-0060 A7](../../engineering/decisions/0060-developer-execution-mode.md#amendments).
+
+Placement is the same rule D7 gave for the launch, for the same reason: **before** `docker build`,
+never beside it. After it, the tag has been overwritten by the time the question is asked. An abort
+prints `Aborted — no image built.` and exits **0**, mirroring `cco start`'s abort — a user decision is
+not an error.
+
+⚠ The set of call sites stays **closed**, and `tests/test_warn_capture.sh` is what keeps it so: its
+call-site assertion now names exactly three files — `lib/cmd-build.sh`, `lib/cmd-new.sh`,
+`lib/cmd-start.sh` — and a fourth has to be argued for. In particular a call in `cmd_start`'s own body
+rather than in `_start_launch` would gate `--dry-run` too, against D8.
+
+#### D27 — the prompt string is parameterised; nothing else about the gate is
+
+`cco build` is not starting a session, so it may not ask *"Start the session anyway?"*. It passes its
+own two strings — `Overwrite '<image>' anyway? [S/a]: ` for a run with warnings, and an **empty**
+clean-run prompt (D28) — and inherits every other property of the gate unchanged: D10's default-to-go
+`[S/a]`, D11's tty gate and `CCO_NONINTERACTIVE=1`, D17's grouping, D18's print-exactly-once, D22's
+levels, and D23's `CCO_ASSUME_YES=1` — including its flag spelling **`--yes` / `-y`**, which
+`cco build` gains in this same unit and for D27's own reason: a user who learned the flag on one gated
+verb will type it on the other, and `Unknown option` is the wrong answer to that. The two opt-outs stay
+distinct here as everywhere — `CCO_NONINTERACTIVE=1` says *there is nobody there*, `--yes` says
+*somebody is there and has already answered* — and neither reaches the launch-boundary refusal, which
+is not a prompt and takes only `--force`
+([ADR-0060 A7](../../engineering/decisions/0060-developer-execution-mode.md#amendments)).
+
+The empty clean prompt is passed **explicitly**, and the parameter is read with `${2-…}` rather than
+`${2:-…}`: `:-` would silently substitute the default and put a prompt on every clean build.
+
+#### D28 — D20's always-pause does NOT transfer to `cco build`
+
+D20 made the pause a property of the **run** rather than of the warning level, and its rationale is
+the **TUI handover**: `cco start` takes under five seconds and then Claude Code owns the terminal, so
+everything cco printed is gone before it can be read. `cco build` hands the terminal to
+`docker build`, whose output the user can **scroll**. The premise does not hold, so the conclusion
+does not travel: on `cco build` the pause is **D1's rule** — one or more `warn`s gate — and a clean
+build is not paused at all.
+
+Recorded explicitly rather than left to inference, because copying D20 here would put a prompt on
+every clean build in this repository's own CI, and because the reverse mistake — reading D28 as
+*"D20 was too broad"* — is not what this says: on the two launch verbs D20 is unchanged.
+
+#### D29 — arm and end are paired by the frame that armed
+
+`_cco_warn_capture_begin` is idempotent, but `_cco_warn_capture_end` **destroys** the buffer: it
+flushes, removes the file and unsets the exported path. With the gate on a second verb, a caller can
+now be inside another verb's capture — `cco update` invoking `cco build` is the case already
+scheduled. A `cmd_build` that ended the capture unconditionally would take the **outer** verb's buffer
+with it: everything that verb had deferred printed early, everything it deferred afterwards printed
+inline. That is D18's double rendering returning by the back door.
+
+So a frame records whether the buffer was **already** armed — using the same predicate `begin` uses
+for its own idempotence — and ends only what it started. A nested build renders and prompts through
+the outer buffer without deleting it.
+
+⚠ **A nesting caller must not set `CCO_ASSUME_YES` on the callee's behalf.** If the outer verb has
+already asked a question that covers the overwrite, it passes `--yes` **deliberately** and documents
+doing so; inheriting the answer silently is how D23's *"somebody is there and has already answered"*
+becomes *"nobody was asked"*.
+
+#### Consequences
+
+- `cco build` gains a user-perceivable pause. It is silent on a clean build, so a user who never
+  builds from a clone notices nothing.
+- The refusal-shaped message FI-87 needed can now be written at the level D2 assigns it. Before this
+  amendment the honest options were a `warn` that did not stop the build or a `note` that understated
+  it — the miscataloguing D2's corollary exists to make visible.
+- The gate's contract is now stated twice in the codebase and once here: the call-site assertion in
+  `tests/test_warn_capture.sh` is the mechanical guard, and it fails on a fourth call site rather
+  than on a wrong one.
