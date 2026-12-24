@@ -1125,7 +1125,7 @@ claude-orchestrator/
 | `hooks/subagent-context.sh` | SubagentStart hook | Same, from `CCO_SUBAGENT_CONTEXT` |
 | `hooks/precompact.sh` | PreCompact hook | Guides context compaction (what to preserve) |
 | `hooks/prompt-submit.sh` | UserPromptSubmit hook | Per-prompt reminder to check rules, git status, existing docs |
-| `hooks/statusline.sh` | StatusLine hook | Reads session JSON, displays `[project] model \| ctx XX% \| $cost` |
+| `hooks/statusline.sh` | StatusLine hook | Reads session JSON, displays `[project] model \| ctx used/max (XX%) \| 5h XX% left \| 7d XX% left \| $cost` |
 
 #### bin/
 
