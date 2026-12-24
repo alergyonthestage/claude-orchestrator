@@ -1719,3 +1719,17 @@ entries:
       The image also gains a second identity label, `cco.version`, alongside
       `cco.build-ref`: the cco release that built it. Read it with
       `docker image inspect <image> --format '{{index .Config.Labels "cco.version"}}'`.
+
+  - id: 73
+    date: "2026-12-24"
+    type: additive
+    title: "The status line shows context on the model's full window, and what is left of your plan limits"
+    description: >
+      Recent Claude Code versions report context usage relative to the
+      auto-compact window, so with auto-compact at 500k a 1M session holding 300k
+      tokens read as 60%. The status line now always measures against the model's
+      full window and prints the tokens next to the percentage:
+      `ctx 300k/1M (30%)`. On claude.ai plans it also shows what is left of the
+      session and weekly limits (`5h 76% left | 7d 58% left`), once the session has
+      received its first response. The dollar cost stays, rounded to cents.
+      Run `cco build` to get it: the status line is part of the image.
