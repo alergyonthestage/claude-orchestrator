@@ -628,7 +628,7 @@ Hook scripts baked into the image live at `/usr/local/bin/cco-hooks/`. Source fi
 | `subagent-context.sh` | SubagentStart | Condensed context for subagents |
 | `prompt-submit.sh` | UserPromptSubmit | Per-prompt reminder (rules, git status, existing docs) |
 | `precompact.sh` | PreCompact | Guide context compaction |
-| `statusline.sh` | StatusLine | Display `[project] model \| ctx XX% \| $cost` (plus an auth-expiry tag when the OAuth token is close to expiring) |
+| `statusline.sh` | StatusLine | Display `[project] model \| ctx used/max (XX%) \| 5h XX% left \| 7d XX% left \| $cost` (plus an auth-expiry tag when the OAuth token is close to expiring) |
 
 ---
 
@@ -657,8 +657,12 @@ Projects can override or disable attribution by setting empty strings in their `
 A custom status line shows project info in Claude Code's status bar:
 
 ```
-[devops-toolkit] sonnet 4 | ctx 35% | $0.42
+[devops-toolkit] Opus 5.6 | ctx 300k/1M (30%) | 5h 76% left | 7d 58% left | $0.42
 ```
+
+- `ctx` — tokens in context over the model's **full** context window. It is not relative to the auto-compact window, so with auto-compact at 500k on a 1M model, compaction happens around 50%.
+- `5h` / `7d` — what is **left** of your claude.ai session and weekly limits. Shown only on plans that have them, and only after the session's first response.
+- `$` — estimated session cost.
 
 Script: `/usr/local/bin/cco-hooks/statusline.sh` (baked into Docker image). Reads project name from env var and session data from stdin JSON.
 
