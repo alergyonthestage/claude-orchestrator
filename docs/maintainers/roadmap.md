@@ -142,7 +142,8 @@ plan. Git holds the rename.
 
 ## Where the project stands
 
-**`v0.6.0` is released** (2026-08-04) on npm as
+**`v0.6.1` is released** (2026-12-24): a hotfix cut from `main` carrying only the statusline change
+(#10b), none of the unreleased `develop` work. Before it, **`v0.6.0`** (2026-08-04), on npm as
 [`@claude-orchestrator/cco`](https://www.npmjs.com/package/@claude-orchestrator/cco), published by CI
 through OIDC trusted publishing. It closed the whole agent↔cco access line: the acceptance rounds
 (e2e v2 → v3 → v3.1) and their fix cycles (1 → 1.1 → 1.2) are **finished and accepted**; the
@@ -154,7 +155,7 @@ narrative, the lessons, and the per-stage records live in
   the image and nothing else does, so a session started without the rebuild silently runs the previous
   release. **Block B exists to end this.**
 - **Branches**: `main` is an *ancestor* of `develop` (no divergence, no backmerge owed); both carry
-  `0.6.0`. ✅ **The A5+A8 cycle and A1's design are MERGED into `develop`** (2026-08-21), as two
+  `0.6.1`. ✅ **The A5+A8 cycle and A1's design are MERGED into `develop`** (2026-08-21), as two
   `--no-ff` merges in that order: `6208228` (the five A5/A8 units) and `90c1391` (ADR-0038 + design).
   Both feature branches were deleted locally with `-d` — it did not refuse, and `git log develop..<b>`
   was **0 for both** before the deletion.
@@ -1783,7 +1784,7 @@ Each is independent and rides the shipped substrate. None blocks anything in A�
 | [FI-39](improvements.md) — Claude Code memory state cco does not persist | **One ADR covering both halves; do not split it.** (a) per-agent `memory:` is declared on eight agents and evaporates — measured: of four declared scopes only the lead's works, and six pack agents produced **zero bytes** in weeks. (b) `autoMemoryDirectory` — a simplification. ⚠ **Weigh it together with cross-PC state sync, never before**: role memory becomes an object to sync, with its own ownership/conflict/confidentiality questions, and deciding it first means deciding it without its most binding requirement. ⚠ And the fix **cannot be "make `.claude` writable"** — that would buy a low-priority feature by selling the security guarantee named in C2 |
 | **Report the upstream documentation defect** (agent teams) | `llms-full.txt:543` states that *"Team coordination tools such as `SendMessage` and the task management tools are always available to a teammate even when `tools` restricts other tools"*. **Measured false** on 2.1.220, 2.1.226 and again on 2026-08-13 — it is the sentence that made FI-58 invisible for weeks, and ADR-0058 exists because it is wrong. Evidence: [analysis-002 §12](integration/agent-teams/analysis/analysis-002-delegation-return-channel.md). ⚠ **Needs a control run on a stock installation first** — every measurement so far was taken inside cco, so the report must rule cco's own managed layer out before it is filed. Recorded here 2026-08-13 because it had only ever lived in an ephemeral handoff |
 | **State sync (cross-PC / cross-team)** | The largest deferred item; needs its own design. Boundary to preserve: git stays the one engine for vault sync and resource sharing; a daemon would own only what git carries badly (append-heavy, machine-local STATE) |
-| #10b — statusline | ✅ Plan limits and full-window context shipped 2026-12-24 (hotfix on `main`, changelog #73). **Remaining**: verify the stale ctx% after `/compact`; configurable format. Low effort, fits any release |
+| #10b — statusline | ✅ **CLOSED 2026-12-24, released in `v0.6.1`.** The planned plan-usage display (session and weekly limits, as % left, beside the cost) shipped together with a new request: context as tokens and % of the model's **full** window, not the auto-compact one. Not built, and not carried as open work: a refresh workaround for the stale ctx% after `/compact`, and a configurable format |
 | FI-4 — per-project `model:` · `cco project edit` | Quick wins: `model:` in `project.yml` → `claude --model`; open `project.yml` in `$EDITOR` and regenerate compose |
 | **Developer-mode residue** | ⏹ **PROMOTED 2026-08-27 out of this list** → **[A10](#a10--the-dev-execution-mode-fi-79---a101-merged-2026-09-01---a102-is-next)** ([FI-79](improvements.md)), with **[A11](#-a11--no-verb-answers-which-cco-am-i-running-from-where-fi-80--closed-2026-08-27)** ([FI-80](improvements.md)) ahead of it. 🔴 **This row scoped the remainder as *ergonomics* and that was wrong** — the analysis measured the image tag, the CLI↔image handshake and a migration target/marker split, all **correctness**. Kept as a pointer only; the entry is in Block A |
 | [FI-61](improvements.md) — bypass-permissions mode vanished mid-session, once | 📝 **Watch, not work.** One occurrence, no reproduction, cause unknown. Recorded so a second one is a pattern rather than a rediscovery. If it recurs: A4 now writes a **per-session** `managed-settings.json` overlay (ADR-0057 D9) where there used to be a baked constant — that is the surface deciding permission mode, so rule it in or out first |
